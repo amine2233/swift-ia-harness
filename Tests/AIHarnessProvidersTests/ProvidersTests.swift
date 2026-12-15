@@ -41,6 +41,8 @@ struct ProvidersTests {
         let instructions = AnyLanguageModelProvider.plainInstructions(request)
         #expect(instructions.hasPrefix("Be brief."))
         #expect(instructions.contains(#"{"type":"object"}"#))
+        #expect(!instructions.contains("tools"))
+        #expect(AnyLanguageModelProvider.plainInstructions(request, withTools: true).contains("call the available tools"))
     }
 
     @Test

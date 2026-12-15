@@ -271,6 +271,21 @@ iOS Simulator with and without traits). Details: DocC › Swift versions, platfo
 - The SwiftUI views of the iOS example are only compiled by the macOS CI job (not on Linux).
 - GitHub Pages needs a public repository or a paid plan.
 
+## AnyLanguageModel: used today
+
+| Feature | Use here |
+| --- | --- |
+| one API for every model | all HTTP/Apple kinds go through `AnyLanguageModelProvider` |
+| guided generation | task JSON Schema → `GenerationSchema` (no `@Generable` type), plain-text fallback |
+| streaming snapshots | live partial preview |
+| tool calling + execution delegate | MCP tools, tool-call limit, logging; two phases (tools, then schema) for grammar backends (Ollama, llama.cpp) |
+| token usage, `maximumResponseTokens` | cost, `max_tokens` |
+| `AsyncHTTPClient`, injectable client | fast failures on refused connections |
+| traits `MLX` / `Llama` / `CoreML` | forwarded: kinds `mlx`, `llama`, `coreml` |
+
+Partly: cached tokens (no cache-discounted pricing), generation options beyond `max_tokens`. Details:
+DocC › AIHarnessAnyLanguageModel › What AnyLanguageModel brings.
+
 ## Roadmap: what AnyLanguageModel offers that is not used yet
 
 Ordered by impact (1–3 first):

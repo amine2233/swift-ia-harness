@@ -41,6 +41,12 @@ network.
 
 ## Topics
 
+### Articles
+
+- <doc:AnyLanguageModelFeatures>
+
+### Types
+
 - ``AnyLanguageModelModule``
 - ``AnyLanguageModelProvider``
 - ``HarnessHTTP``

@@ -82,7 +82,10 @@ public struct AnyLanguageModelModule: AIProviderModule {
             openTools = { try await tools.open(servers: servers, context: context) }
         }
         return AnyLanguageModelProvider(
-            config: config, logger: context.logger, tools: openTools, maxToolCalls: maxToolCalls, model: model
+            config: config, logger: context.logger, tools: openTools, maxToolCalls: maxToolCalls,
+            // grammar-constrained backends cannot call a tool while a response schema is enforced
+            schemaWithTools: ![.ollama, .llama].contains(config.kind),
+            model: model
         )
     }
 
