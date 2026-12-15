@@ -1,4 +1,5 @@
 import AIHarness
+import AIHarnessSkills
 import AIHarnessWire
 import Foundation
 import Testing
@@ -8,10 +9,19 @@ import VaporTesting
 
 @Suite
 struct TicketServerTests {
+    static let exampleSkills = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".agents/skills")
+
     func withApp(_ body: (Application) async throws -> Void) async throws {
         let app = try await Application.make(.testing)
         do {
-            try configure(app, environment: ["DOTENV_PATH": "/nonexistent/.env"]) // only the demo provider
+            // only the demo provider; skills from the example's own .agents/skills
+            try configure(app, environment: [
+                "DOTENV_PATH": "/nonexistent/.env",
+                "SKILLS_DISCOVER": "0",
+                "SKILLS_DIRS": Self.exampleSkills.path,
+                "SKILLS_REQUESTABLE": "given-when-then"
+            ])
             try await body(app)
         } catch {
             try await app.asyncShutdown()
@@ -164,5 +174,39 @@ struct TicketServerTests {
                 #expect(dto.output.title == "Add dark mode")
             }
         }
+    }
+
+    @Test
+    func skillsAreListedAndSelectedByName() async throws {
+        try await withApp { app in
+            try await app.testing().test(.GET, "api/ai/skills") { res in
+                let skills = try res.content.decode([AIRoutes.SkillDTO].self)
+                #expect(skills.map(\.name) == ["ticket-writing", "given-when-then"])
+                #expect(skills.first?.isDefault == true)
+            }
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                try req.content.encode(DraftTicketRequest(idea: "export csv", skills: ["given-when-then"]), as: .json)
+            }) { res in
+                #expect(res.status == .ok)
+            }
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                try req.content.encode(DraftTicketRequest(idea: "export csv", skills: ["does-not-exist"]), as: .json)
+            }) { res in
+                #expect(res.status == .unprocessableEntity)
+                let error = try res.content.decode(ErrorDTO.self)
+                #expect(error.message.contains("does-not-exist"))
+            }
+        }
+    }
+
+    @Test
+    func catalogParametersComeFromTheEnvironment() throws {
+        let catalog = SkillsSetup.catalog(environment: [
+            "SKILLS_DISCOVER": "0", "SKILLS_DIRS": Self.exampleSkills.path, "SKILLS_DEFAULTS": "", "SKILLS_REQUESTABLE": ""
+        ])
+        #expect(catalog.all().count == 2)
+        #expect(catalog.policy.defaults.isEmpty)
+        #expect(catalog.requestable().isEmpty)
+        #expect(throws: SkillError.notAllowed("given-when-then")) { try catalog.select(["given-when-then"]) }
     }
 }

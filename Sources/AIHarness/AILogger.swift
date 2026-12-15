@@ -48,6 +48,8 @@ public enum AILogSource {
     public static let wire = "AIHarness.Wire"
     /// `GenerationClient`.
     public static let client = "AIHarness.Client"
+    /// The skill catalog.
+    public static let skills = "AIHarness.Skills"
 }
 
 extension AILogger {

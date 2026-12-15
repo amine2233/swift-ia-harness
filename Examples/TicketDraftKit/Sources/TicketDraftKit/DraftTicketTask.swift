@@ -9,16 +9,19 @@ public struct DraftTicketRequest: Codable, Sendable, Equatable {
     public var existingTitles: [String]
     /// Provider id; nil = the server's default.
     public var provider: String?
+    /// Skill names to apply on top of the server's defaults (names only, never content).
+    public var skills: [String]
 
     enum CodingKeys: String, CodingKey {
-        case idea, provider
+        case idea, provider, skills
         case existingTitles = "existing_titles"
     }
 
-    public init(idea: String, existingTitles: [String] = [], provider: String? = nil) {
+    public init(idea: String, existingTitles: [String] = [], provider: String? = nil, skills: [String] = []) {
         self.idea = idea
         self.existingTitles = existingTitles
         self.provider = provider
+        self.skills = skills
     }
 
     public static let maxIdeaLength = 2_000
@@ -39,6 +42,7 @@ public struct DraftTicketRequest: Codable, Sendable, Equatable {
         if let long = existingTitles.first(where: { $0.count > Self.maxTitleLength }) {
             throw GenerationError.invalidInput("an existing title is longer than \(Self.maxTitleLength) characters: \(long.prefix(40))…")
         }
+        guard skills.count <= 16 else { throw GenerationError.invalidInput("too many skills requested (\(skills.count), max 16)") }
         if let provider, !AIProviderConfig.isValidId(provider) {
             throw GenerationError.invalidInput("'\(provider)' is not a valid provider id")
         }
@@ -49,6 +53,7 @@ public struct DraftTicketRequest: Codable, Sendable, Equatable {
         self.idea = try container.decode(String.self, forKey: .idea)
         self.existingTitles = try container.decodeIfPresent([String].self, forKey: .existingTitles) ?? []
         self.provider = try container.decodeIfPresent(String.self, forKey: .provider)
+        self.skills = try container.decodeIfPresent([String].self, forKey: .skills) ?? []
     }
 }
 

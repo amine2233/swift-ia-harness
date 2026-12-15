@@ -1,4 +1,5 @@
 import AIHarness
+import AIHarnessSkills
 import AIHarnessWire
 import Foundation
 import TicketDraftKit
@@ -13,6 +14,8 @@ import Vapor
 /// since the status line is already sent.
 struct AIRoutes: RouteCollection {
     let generator: StructuredGenerator
+    /// Skills applied to drafts (defaults) and offered to clients (requestable).
+    var skills = SkillCatalog(sources: [])
     /// SSE comment sent while a stream is quiet (`SSE_KEEPALIVE` seconds in the environment, default 15).
     var keepAlive: Duration = .seconds(15)
     /// Larger bodies are refused with 413 before decoding.
@@ -21,6 +24,7 @@ struct AIRoutes: RouteCollection {
     func boot(routes: any RoutesBuilder) throws {
         let api = routes.grouped("api")
         api.get("ai", "providers", use: providers)
+        api.get("ai", "skills", use: listSkills)
         api.on(.POST, "tickets", "draft", body: .collect(maxSize: Self.maxBodySize), use: draftTicket)
     }
 
@@ -46,6 +50,29 @@ struct AIRoutes: RouteCollection {
         }
     }
 
+    struct SkillDTO: Content {
+        let name: String
+        let description: String
+        let origin: String
+        /// Applied to every draft whatever the client asks.
+        let isDefault: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case name, description, origin
+            case isDefault = "default"
+        }
+    }
+
+    /// `GET /api/ai/skills`: the defaults plus what clients may request (names and descriptions only).
+    func listSkills(req: Request) async throws -> [SkillDTO] {
+        let defaults = Set(skills.policy.defaults)
+        let offered = skills.all().filter { defaults.contains($0.name) } + skills.requestable()
+        var seen = Set<String>()
+        return offered.filter { seen.insert($0.name).inserted }.map {
+            SkillDTO(name: $0.name, description: $0.description, origin: $0.origin.rawValue, isDefault: defaults.contains($0.name))
+        }
+    }
+
     /// `POST /api/tickets/draft` `{"idea": "...", "existing_titles": [...], "provider": "id"?}`.
     func draftTicket(req: Request) async throws -> Response {
         // `.collect(maxSize:)` stops streamed bodies; this also covers bodies collected upstream
@@ -59,7 +86,13 @@ struct AIRoutes: RouteCollection {
             throw Abort(.badRequest, reason: "invalid JSON body: \(Self.describe(error))")
         }
         try body.validate() // 422 before any token is spent
-        return try await respond(to: req, task: DraftTicketTask(body), providerId: body.provider)
+        let selected: [Skill]
+        do {
+            selected = try skills.select(body.skills)
+        } catch {
+            throw error.generationError
+        }
+        return try await respond(to: req, task: DraftTicketTask(body).with(skills: selected), providerId: body.provider)
     }
 
     /// Generic: any `StructuredTask` with Codable output/partial is served the same way.

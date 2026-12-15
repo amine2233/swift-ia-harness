@@ -20,6 +20,7 @@ let package = Package(
                 .product(name: "AIHarness", package: "swift-ia-harness"),
                 .product(name: "AIHarnessProviders", package: "swift-ia-harness"),
                 .product(name: "AIHarnessWire", package: "swift-ia-harness"),
+                .product(name: "AIHarnessSkills", package: "swift-ia-harness"),
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "Configuration", package: "swift-configuration")
             ]

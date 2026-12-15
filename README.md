@@ -28,6 +28,7 @@ types, validate the result, and know what it cost. Works on a server (Linux/macO
 | `AIHarnessCodex` | core only | `CodexModule`: `codex_cli` (`codex exec`, macOS/Linux) |
 | `AIHarnessAntigravity` | core only | `AntigravityModule`: `antigravity` (Gemini via `agy --print`, macOS/Linux) |
 | `AIHarnessProviders` | all of the above | re-exports them + `AIProviderRegistry.standard()` |
+| `AIHarnessSkills` | core only | `SKILL.md` skills: sources (`.agents/skills` from `$HOME` to the project, folders, app bundle, memory), `SkillCatalog` + parametrable `SkillPolicy`, `task.with(skills:)` |
 | `AIHarnessWire` | `AIHarness` | `GenerationFrame` SSE contract (`stage`/`text`/`partial`/`usage`/`result`/`error`) + SSE codec |
 | `AIHarnessClient` | `AIHarnessWire` | `GenerationClient`: URLSession client that streams those frames (iOS/macOS; buffered on Linux) |
 
@@ -118,6 +119,21 @@ let custom = AIProviderRegistry(modules: [AnyLanguageModelModule(), MyGatewayMod
 Timeouts are parameters: per provider (`timeout`, `first_token_timeout`, seconds) and as generator defaults
 (`GenerationPolicy`; the Vapor example reads `AI_TIMEOUT`, `AI_FIRST_TOKEN_TIMEOUT`, `AI_MAX_ATTEMPTS`,
 `AI_MAX_PROMPT_CHARS`, `0` = no limit). CLI providers use the provider `timeout` for their process too.
+
+## Skills
+
+Skills are `SKILL.md` folders (the Claude Code / Codex convention). The server owns its catalog; clients only
+send **names**:
+
+- **Server** (Vapor example): `.agents/skills` from `$HOME` down to the working directory (closest wins), plus
+  `SKILLS_DIRS`; `SKILLS_DEFAULTS` (default `ticket-writing`) apply to every draft, `SKILLS_REQUESTABLE` lists
+  what a client may add (`{"idea": "...", "skills": ["given-when-then"]}`), `SKILLS_MAX` / `SKILLS_MAX_CHARS`
+  bound a selection. `GET /api/ai/skills` lists them. Unknown or forbidden names → 422.
+- **iOS**: skills shipped in the app (`Resources/Skills`), plus the user's own (Settings › Skills: write, import a
+  `SKILL.md`, enable/disable; rules: allow my own skills, max per draft). In Server mode the same screen lists the
+  server's skills and sends the enabled names.
+
+`task.with(skills:)` puts them in the instructions, so they work with every provider, CLIs included.
 
 ## Error handling
 

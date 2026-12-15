@@ -149,7 +149,7 @@ rm -rf public
 swift package --allow-writing-to-directory public generate-documentation \
     --target AIHarness --target AIHarnessProviders --target AIHarnessAnyLanguageModel \
     --target AIHarnessClaudeCode --target AIHarnessCodex --target AIHarnessAntigravity \
-    --target AIHarnessWire --target AIHarnessClient \
+    --target AIHarnessSkills --target AIHarnessWire --target AIHarnessClient \
     --enable-experimental-combined-documentation \
     --transform-for-static-hosting \
     --hosting-base-path "${usage_hosting_base_path?}" \

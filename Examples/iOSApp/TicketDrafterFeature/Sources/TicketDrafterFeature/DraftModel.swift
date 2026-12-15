@@ -27,6 +27,8 @@ public final class DraftModel {
     public private(set) var rawOutput = ""
 
     public var engine: any DraftEngine
+    /// Skill names sent with each draft (Settings › Skills).
+    public var skillNames: @MainActor () -> [String] = { [] }
     private var task: Task<Void, Never>?
     private var lastRequest: DraftTicketRequest?
     private let log: ScopedAILogger
@@ -53,7 +55,7 @@ public final class DraftModel {
     public func start(existingTitles: [String] = []) {
         guard canStart else { return }
 
-        let request = DraftTicketRequest(idea: idea, existingTitles: existingTitles)
+        let request = DraftTicketRequest(idea: idea, existingTitles: existingTitles, skills: skillNames())
         do {
             try request.validate() // same rules as the server: no round trip for an obviously bad input
         } catch {

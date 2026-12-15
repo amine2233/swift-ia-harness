@@ -1,5 +1,6 @@
 import AIHarness
 import AIHarnessProviders
+import AIHarnessSkills
 import AIHarnessWire
 import Foundation
 import HarnessLogging
@@ -105,6 +106,7 @@ func configure(_ app: Application, environment env: [String: String] = ProcessIn
     app.get("health") { _ in "ok" }
     try app.register(collection: AIRoutes(
         generator: generator,
+        skills: SkillsSetup.catalog(environment: env, logger: ai),
         keepAlive: .seconds(env["SSE_KEEPALIVE"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil } ?? 15)
     ))
 

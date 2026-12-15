@@ -21,8 +21,11 @@ let package = Package(
                 .product(name: "AIHarness", package: "swift-ia-harness"),
                 .product(name: "AIHarnessWire", package: "swift-ia-harness"),
                 .product(name: "AIHarnessClient", package: "swift-ia-harness"),
-                .product(name: "AIHarnessProviders", package: "swift-ia-harness")
-            ]
+                .product(name: "AIHarnessProviders", package: "swift-ia-harness"),
+                .product(name: "AIHarnessSkills", package: "swift-ia-harness")
+            ],
+            // skills shipped with the app: Resources/Skills/<name>/SKILL.md
+            resources: [.copy("Resources/Skills")]
         ),
         .testTarget(name: "TicketDrafterFeatureTests", dependencies: ["TicketDrafterFeature"])
     ],

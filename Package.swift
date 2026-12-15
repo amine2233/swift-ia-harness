@@ -19,6 +19,9 @@ let package = Package(
         .library(name: "AIHarnessCodex", targets: ["AIHarnessCodex"]),
         /// The Antigravity CLI, Gemini models (macOS/Linux). Core only.
         .library(name: "AIHarnessAntigravity", targets: ["AIHarnessAntigravity"]),
+        /// Skills (`SKILL.md`): sources (directories, `.agents/skills` from $HOME to the project, bundles,
+        /// in-memory), a catalog with a selection policy, and `SkilledTask`. Core only.
+        .library(name: "AIHarnessSkills", targets: ["AIHarnessSkills"]),
         /// SSE frames shared by a server and its clients.
         .library(name: "AIHarnessWire", targets: ["AIHarnessWire"]),
         /// URLSession client that consumes those frames (iOS/macOS apps, CLIs).
@@ -55,10 +58,12 @@ let package = Package(
                 .product(name: "AsyncHTTPClient", package: "async-http-client")
             ]
         ),
+        .target(name: "AIHarnessSkills", dependencies: ["AIHarness"]),
         .target(name: "AIHarnessWire", dependencies: ["AIHarness"]),
         .target(name: "AIHarnessClient", dependencies: ["AIHarness", "AIHarnessWire"]),
         .testTarget(name: "AIHarnessTests", dependencies: ["AIHarness"]),
         .testTarget(name: "AIHarnessWireTests", dependencies: ["AIHarnessWire"]),
+        .testTarget(name: "AIHarnessSkillsTests", dependencies: ["AIHarnessSkills"]),
         .testTarget(
             name: "AIHarnessProvidersTests",
             dependencies: [

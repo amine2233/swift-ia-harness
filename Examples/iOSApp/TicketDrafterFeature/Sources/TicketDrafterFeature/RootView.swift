@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import AIHarnessClient
 import Foundation
 import SwiftUI
 
@@ -19,6 +20,9 @@ public struct RootView: View {
     @State private var serverError: String?
     @FocusState private var serverFieldFocused: Bool
     @State private var settings = ProviderSettings()
+    @State private var skills = SkillSettings()
+    @State private var serverSkills: [ServerSkill]?
+    @AppStorage("serverSkills") private var enabledServerSkillsRaw = ""
     @State private var showingSettings = false
 
     public init() {}
@@ -72,17 +76,42 @@ public struct RootView: View {
         }
         .sheet(isPresented: $showingSettings) {
             NavigationStack {
-                SettingsView(settings: settings)
+                SettingsView(
+                    settings: settings, skills: skills,
+                    serverSkills: source == .server ? serverSkills : nil,
+                    enabledServerSkills: enabledServerSkills
+                )
                     .toolbar { Button("Done") { showingSettings = false } }
             }
         }
+        .task(id: serverURL) { await loadServerSkills() }
         .onAppear(perform: updateEngine)
         .onChange(of: source) { updateEngine() }
         .onChange(of: serverURL) { updateEngine() }
     }
 
+    private var enabledServerSkills: Binding<Set<String>> {
+        Binding(
+            get: { Set(enabledServerSkillsRaw.split(separator: ",").map(String.init)) },
+            set: { enabledServerSkillsRaw = $0.sorted().joined(separator: ",") }
+        )
+    }
+
+    /// The server's skills, for Settings › Skills in Server mode (silently empty when unreachable).
+    private func loadServerSkills() async {
+        guard case let .success(url) = RemoteDraftEngine.serverURL(serverURL) else { return }
+        serverSkills = try? await GenerationClient(baseURL: url, logger: AppLogging.shared.ai).get("api/ai/skills")
+    }
+
     private func updateEngine() {
         model.cancel()
+        // skill names sent with each draft: the server's (Server mode) or the on-device catalog's
+        // read at draft time, so toggling a skill applies to the next draft
+        model.skillNames = { [skills, source] in
+            source == .server
+                ? (UserDefaults.standard.string(forKey: "serverSkills") ?? "").split(separator: ",").map(String.init)
+                : skills.selectedNames
+        }
         serverError = nil
         let logger = AppLogging.shared.ai
         switch source {
@@ -97,11 +126,11 @@ public struct RootView: View {
             }
         case .direct:
             // reads Settings › Providers (and the Keychain) on every draft: a new token applies at once
-            model.engine = LocalDraftEngine.direct(settings: settings, logger: logger)
+            model.engine = LocalDraftEngine.direct(settings: settings, logger: logger).with { [skills] in await skills.catalog }
         case .onDevice:
-            model.engine = LocalDraftEngine.appleOnDevice(logger: logger)
+            model.engine = LocalDraftEngine.appleOnDevice(logger: logger).with { [skills] in await skills.catalog }
         case .demo:
-            model.engine = LocalDraftEngine.demo(logger: logger)
+            model.engine = LocalDraftEngine.demo(logger: logger).with { [skills] in await skills.catalog }
         }
     }
 }

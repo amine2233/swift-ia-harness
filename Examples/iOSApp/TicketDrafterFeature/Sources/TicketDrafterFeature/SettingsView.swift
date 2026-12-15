@@ -5,10 +5,21 @@ import SwiftUI
 /// Settings › Providers: pick the default, open a provider to set its token.
 public struct SettingsView: View {
     @Bindable var settings: ProviderSettings
+    var skills: SkillSettings?
+    var serverSkills: [ServerSkill]?
+    @Binding var enabledServerSkills: Set<String>
     @State private var adding = false
 
-    public init(settings: ProviderSettings) {
+    public init(
+        settings: ProviderSettings,
+        skills: SkillSettings? = nil,
+        serverSkills: [ServerSkill]? = nil,
+        enabledServerSkills: Binding<Set<String>> = .constant([])
+    ) {
         self.settings = settings
+        self.skills = skills
+        self.serverSkills = serverSkills
+        self._enabledServerSkills = enabledServerSkills
     }
 
     public var body: some View {
@@ -47,6 +58,16 @@ public struct SettingsView: View {
             Section("Default") {
                 Picker("Draft with", selection: $settings.defaultProviderId) {
                     ForEach(settings.providers) { Text($0.name).tag(Optional($0.id)) }
+                }
+            }
+
+            if let skills {
+                Section("Skills") {
+                    NavigationLink {
+                        SkillsSettingsView(skills: skills, serverSkills: serverSkills, enabledServerSkills: $enabledServerSkills)
+                    } label: {
+                        LabeledContent("Skills", value: "\(skills.selectedNames.count) on")
+                    }
                 }
             }
 

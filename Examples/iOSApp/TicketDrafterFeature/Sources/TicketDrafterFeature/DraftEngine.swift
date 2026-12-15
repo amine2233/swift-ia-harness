@@ -1,6 +1,7 @@
 import AIHarness
 import AIHarnessClient
 import AIHarnessProviders
+import AIHarnessSkills
 import AIHarnessWire
 import Foundation
 #if canImport(FoundationNetworking)
@@ -46,9 +47,16 @@ public struct RemoteDraftEngine: DraftEngine {
 /// (Apple's on-device model by default — free, private, offline).
 public struct LocalDraftEngine: DraftEngine {
     let generator: StructuredGenerator
+    /// Resolves `request.skills` (bundled + user skills); nil = skills ignored.
+    let skills: (@Sendable () async -> SkillCatalog)?
 
-    public init(generator: StructuredGenerator) {
+    public init(generator: StructuredGenerator, skills: (@Sendable () async -> SkillCatalog)? = nil) {
         self.generator = generator
+        self.skills = skills
+    }
+
+    public func with(skills: @escaping @Sendable () async -> SkillCatalog) -> LocalDraftEngine {
+        LocalDraftEngine(generator: generator, skills: skills)
     }
 
     /// Apple Foundation Models (iOS 26+ with Apple Intelligence).
@@ -84,10 +92,21 @@ public struct LocalDraftEngine: DraftEngine {
     }
 
     public func draft(_ request: DraftTicketRequest) -> AsyncThrowingStream<TicketFrame, any Error> {
-        let events = generator.stream(DraftTicketTask(request), providerId: request.provider)
+        let generator = generator
+        let skills = skills
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    var selected: [Skill] = []
+                    if let skills {
+                        let catalog = await skills()
+                        do throws(SkillError) {
+                            selected = try catalog.select(request.skills)
+                        } catch {
+                            throw error.generationError
+                        }
+                    }
+                    let events = generator.stream(DraftTicketTask(request).with(skills: selected), providerId: request.provider)
                     for try await event in events { continuation.yield(TicketFrame(event)) }
                     continuation.finish()
                 } catch {
