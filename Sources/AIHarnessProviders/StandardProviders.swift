@@ -4,7 +4,7 @@
 @_exported import AIHarnessCodex
 @_exported import AIHarnessMCP
 import AIHarness
-import AsyncHTTPClient
+import AnyLanguageModel
 import Foundation
 
 extension AIProviderRegistry {
@@ -19,7 +19,7 @@ extension AIProviderRegistry {
         antigravityExecutable: String = "agy",
         disabled: Set<AIProviderKind> = [],
         logger: any AILogger = NoopAILogger(),
-        httpClient: HTTPClient = HarnessHTTP.client,
+        httpClient: HTTPSession = HarnessHTTP.client,
         mcp: MCPConfigSource? = nil
     ) -> AIProviderRegistry {
         AIProviderRegistry(
@@ -38,7 +38,7 @@ extension AIProviderRegistry {
         claudeExecutable: String = "claude",
         codexExecutable: String = "codex",
         antigravityExecutable: String = "agy",
-        httpClient: HTTPClient = HarnessHTTP.client
+        httpClient: HTTPSession = HarnessHTTP.client
     ) -> [any AIProviderModule] {
         [
             // MCP tools for HTTP providers that list mcp_servers

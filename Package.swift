@@ -35,14 +35,18 @@ let package = Package(
         .trait(name: "MLX", description: "Run MLX models in-process (Apple silicon) — kind `mlx`"),
         .trait(name: "Llama", description: "Run GGUF models with llama.cpp in-process — kind `llama`"),
         .trait(name: "CoreML", description: "Run Core ML language models — kind `coreml`"),
-        .default(enabledTraits: [])
+        .trait(
+            name: "AsyncHTTPClient",
+            description: "HTTP through AsyncHTTPClient (required on Linux). Off: URLSession (Apple platforms only)."
+        ),
+        .default(enabledTraits: ["AsyncHTTPClient"])
     ],
     dependencies: [
         .package(
             url: "https://github.com/huggingface/AnyLanguageModel.git",
             from: "0.13.0",
             traits: [
-                "AsyncHTTPClient",
+                .trait(name: "AsyncHTTPClient", condition: .when(traits: ["AsyncHTTPClient"])),
                 .trait(name: "MLX", condition: .when(traits: ["MLX"])),
                 .trait(name: "Llama", condition: .when(traits: ["Llama"])),
                 .trait(name: "CoreML", condition: .when(traits: ["CoreML"]))
@@ -62,8 +66,8 @@ let package = Package(
             dependencies: [
                 "AIHarness",
                 .product(name: "AnyLanguageModel", package: "AnyLanguageModel"),
-                .product(name: "AsyncHTTPClient", package: "async-http-client"),
-                .product(name: "NIOCore", package: "swift-nio")
+                .product(name: "AsyncHTTPClient", package: "async-http-client", condition: .when(traits: ["AsyncHTTPClient"])),
+                .product(name: "NIOCore", package: "swift-nio", condition: .when(traits: ["AsyncHTTPClient"]))
             ]
         ),
         .target(name: "AIHarnessClaudeCode", dependencies: ["AIHarness", "AIHarnessCLISupport"]),
@@ -74,7 +78,6 @@ let package = Package(
             dependencies: [
                 "AIHarness", "AIHarnessAnyLanguageModel", "AIHarnessClaudeCode", "AIHarnessCodex", "AIHarnessAntigravity",
                 "AIHarnessMCP",
-                .product(name: "AsyncHTTPClient", package: "async-http-client")
             ]
         ),
         .target(name: "AIHarnessSkills", dependencies: ["AIHarness"]),

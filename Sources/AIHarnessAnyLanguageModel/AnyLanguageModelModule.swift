@@ -1,14 +1,20 @@
 import AIHarness
 import AnyLanguageModel
+#if AsyncHTTPClient
 import AsyncHTTPClient
+#endif
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Every HTTP/on-device vendor served through [AnyLanguageModel](https://github.com/mattt/AnyLanguageModel):
 /// Apple on-device, Anthropic, Gemini, Ollama, and the OpenAI protocol family — OpenAI itself and any
 /// compatible endpoint (LM Studio, llama.cpp, vLLM, Groq, Mistral, DeepSeek…), Hugging Face Inference
 /// Providers, OpenRouter and a LiteLLM proxy.
 public struct AnyLanguageModelModule: AIProviderModule {
-    public let httpClient: HTTPClient
+    /// AnyLanguageModel's transport: `HTTPClient` with the `AsyncHTTPClient` trait (default), `URLSession` without.
+    public let httpClient: HTTPSession
     /// Restrict to some kinds (nil = all).
     public let only: Set<AIProviderKind>?
     /// Opens MCP tools for providers listing `mcp_servers` (`AIHarnessMCP.MCPToolSessionFactory`);
@@ -18,7 +24,7 @@ public struct AnyLanguageModelModule: AIProviderModule {
     public let maxToolCalls: Int
 
     public init(
-        httpClient: HTTPClient = HarnessHTTP.client,
+        httpClient: HTTPSession = HarnessHTTP.client,
         only: Set<AIProviderKind>? = nil,
         tools: (any AIToolSessionFactory)? = nil,
         maxToolCalls: Int = 8
@@ -151,12 +157,13 @@ public struct AnyLanguageModelModule: AIProviderModule {
     }
 }
 
-/// The HTTP client the AnyLanguageModel vendors use.
+/// The HTTP client the AnyLanguageModel vendors use (`HTTPSession`: AsyncHTTPClient or URLSession).
 public enum HarnessHTTP {
+#if AsyncHTTPClient
     /// Fails fast when a host refuses connections (Ollama not running, wrong `base_url`) instead of
     /// retrying the connection until the request deadline (60 s): `retryConnectionEstablishment` off,
     /// no Network.framework wait-for-connectivity, 10 s connect timeout. Lives for the whole process.
-    public static let client: HTTPClient = {
+    public static let client: HTTPSession = {
         var configuration = HTTPClient.Configuration()
         configuration.timeout.connect = .seconds(10)
         configuration.connectionPool.retryConnectionEstablishment = false
@@ -164,6 +171,17 @@ public enum HarnessHTTP {
         configuration.networkFrameworkWaitForConnectivity = false
         return HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup, configuration: configuration)
     }()
+#else
+    /// URLSession (trait `AsyncHTTPClient` off — Apple platforms): no waiting for connectivity,
+    /// 10 s to get a first response byte… then streams may run as long as the generation policy allows.
+    public static let client: HTTPSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.waitsForConnectivity = false
+        configuration.timeoutIntervalForRequest = 600
+        configuration.timeoutIntervalForResource = 3_600
+        return URLSession(configuration: configuration)
+    }()
+#endif
 }
 
 private func url(_ configured: String?, default fallback: String) -> URL {

@@ -243,6 +243,7 @@ compiles everywhere (Swift 6.2+, Linux, macOS, iOS, visionOS). `AIHarnessFeature
 | `apple` (on-device) | `canImport(FoundationModels)` — Apple SDK 26+ |
 | `apple_pcc` (Private Cloud Compute) | `canImport(FoundationModels) && compiler(>=6.4) && !os(tvOS)` |
 | `mlx`, `llama`, `coreml` (in-process models) | traits `MLX`, `Llama`, `CoreML` (off by default, Apple only) |
+| HTTP transport | trait `AsyncHTTPClient` (**on by default**, required on Linux); off → URLSession on Apple platforms |
 
 ```sh
 swift build --traits MLX,Llama          # or .package(..., traits: ["MLX"])

@@ -14,11 +14,10 @@ let harnessTraits: [String] = Context.environment["HARNESS_TRAITS"].map {
 
 // SwiftPM may fail to resolve trait-enabled graphs ("exhausted attempts to resolve the dependencies graph",
 // swift-package-manager#9286): declaring each trait's underlying package directly works around it.
-// Also: with traits enabled, Xcode's SwiftPM may drop AnyLanguageModel's EventSource → AsyncHTTPClient
-// trait-conditional product ("product 'AsyncHTTPClient' … not found"): declaring it directly fixes the graph.
-let traitWorkaroundDependencies: [Package.Dependency] = (harnessTraits.isEmpty ? [] : [
-    .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0")
-]) + harnessTraits.flatMap { trait -> [Package.Dependency] in
+// Setting traits replaces swift-ia-harness's default traits, so `AsyncHTTPClient` is off unless listed:
+// on Apple platforms AnyLanguageModel then uses URLSession (smaller app, and it avoids Xcode's SwiftPM
+// mis-resolving EventSource's trait-conditional AsyncHTTPClient product).
+let traitWorkaroundDependencies: [Package.Dependency] = harnessTraits.flatMap { trait -> [Package.Dependency] in
     switch trait {
     case "MLX": [.package(url: "https://github.com/ml-explore/mlx-swift-lm", .upToNextMinor(from: "3.32.3"))]
     case "Llama": [.package(url: "https://github.com/mattt/llama.swift", .upToNextMajor(from: "2.10549.0"))]

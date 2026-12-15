@@ -23,6 +23,17 @@ AnyLanguageModel). On Linux prefer 6.2.1+: the 6.2.0 SwiftPM mis-resolves trait-
 | `llama` — llama.cpp GGUF in-process | trait `Llama`, Apple only | trait `Llama`, Apple only |
 | `coreml` — Core ML language model | trait `CoreML`, Apple only | trait `CoreML`, Apple only |
 
+## The `AsyncHTTPClient` trait (default)
+
+HTTP vendors go through AnyLanguageModel's transport. The `AsyncHTTPClient` trait, **on by default**, uses
+AsyncHTTPClient — required on Linux. With it off (`swift build --disable-default-traits`, or any explicit
+`traits:` list that does not include it), Apple platforms use `URLSession`: a smaller app, and no
+AsyncHTTPClient/SwiftNIO in the graph. `HarnessHTTP.client` is the `HTTPSession` of either kind (fast failure on
+refused connections in both).
+
+> Listing traits replaces the default ones: `traits: ["MLX"]` means MLX **without** AsyncHTTPClient. On Linux,
+> write `traits: ["AsyncHTTPClient", "MLX"]`… though MLX/Llama/CoreML are Apple-only anyway.
+
 ## Enabling traits
 
 Traits are off by default (their dependencies are heavy). They are forwarded to AnyLanguageModel's traits of the

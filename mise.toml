@@ -75,13 +75,17 @@ mise x "swift@${usage_version?}" -- swift build --build-tests
 [tasks.build-traits]
 description = "Build with optional package traits, e.g. MLX,Llama,CoreML (Apple platforms)."
 usage = '''
-arg "<traits>" help="Comma-separated traits"
+arg "<traits>" help="Comma-separated traits, or none (no default traits: URLSession transport)"
 '''
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 swift --version
-swift build --build-tests --traits "${usage_traits?}"
+if [[ "${usage_traits?}" == "none" ]]; then
+    swift build --build-tests --disable-default-traits   # URLSession transport (Apple platforms)
+else
+    swift build --build-tests --traits "${usage_traits?}"
+fi
 '''
 
 [tasks.build-ios]
@@ -90,10 +94,10 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 xcodebuild -version
-xcodebuild build -scheme swift-ia-harness-Package -destination "generic/platform=iOS Simulator" \\
+xcodebuild build -scheme swift-ia-harness-Package -destination "generic/platform=iOS Simulator" \
   -skipMacroValidation -skipPackagePluginValidation -quiet
 (cd Examples/iOSApp/TicketDrafterFeature && \
-  xcodebuild build -scheme TicketDrafterFeature -destination "generic/platform=iOS Simulator" \\
+  xcodebuild build -scheme TicketDrafterFeature -destination "generic/platform=iOS Simulator" \
     -skipMacroValidation -skipPackagePluginValidation -quiet)
 '''
 
