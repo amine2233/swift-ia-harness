@@ -11,7 +11,7 @@ import Foundation
 /// with the schema in the instructions and extracts the JSON object.
 public struct AnyLanguageModelProvider: AIProvider {
     public let config: AIProviderConfig
-    private let make: @Sendable () throws -> any LanguageModel
+    private let make: @Sendable () async throws -> any LanguageModel
     private let log: ScopedAILogger
     /// Opens the tools (MCP servers) for one call; nil = no tools.
     private let openTools: (@Sendable () async throws -> any AIToolSession)?
@@ -23,7 +23,7 @@ public struct AnyLanguageModelProvider: AIProvider {
         logger: any AILogger = NoopAILogger(),
         tools: (@Sendable () async throws -> any AIToolSession)? = nil,
         maxToolCalls: Int = 8,
-        model: @escaping @Sendable () throws -> any LanguageModel
+        model: @escaping @Sendable () async throws -> any LanguageModel
     ) {
         self.config = config
         self.make = model
@@ -45,7 +45,7 @@ public struct AnyLanguageModelProvider: AIProvider {
                 let started = Date()
                 var toolSession: (any AIToolSession)?
                 do {
-                    let model = try make()
+                    let model = try await make()
                     if let openTools {
                         do {
                             toolSession = try await openTools()

@@ -232,6 +232,27 @@ let generator = StructuredGenerator(config: source, registry: .standard(logger: 
 - **iOS:** OSLog + `Library/Logs/TicketDrafter/app.log` + memory; **Settings › Logs** shows them live, filters by
   level, shares the file, clears.
 
+## Swift versions, platforms and traits
+
+Optional features are gated like AnyLanguageModel: by compiler version, SDK and package traits — everything else
+compiles everywhere (Swift 6.1+, Linux, macOS, iOS, visionOS). `AIHarnessFeatures.compiled` tells what a build has.
+
+| Kind / feature | Compiled when |
+| --- | --- |
+| everything not listed below | always |
+| `apple` (on-device) | `canImport(FoundationModels)` — Apple SDK 26+ |
+| `apple_pcc` (Private Cloud Compute) | `canImport(FoundationModels) && compiler(>=6.4) && !os(tvOS)` |
+| `mlx`, `llama`, `coreml` (in-process models) | traits `MLX`, `Llama`, `CoreML` (off by default, Apple only) |
+
+```sh
+swift build --traits MLX,Llama          # or .package(..., traits: ["MLX"])
+mise run build-swift 6.1                # build with another Swift toolchain (Linux)
+mise run build-ios                      # iOS Simulator build (macOS + Xcode)
+```
+
+CI: `ci.yml` (tests, Linux Swift 6.4 + macOS Xcode) and `compat.yml` (Swift 6.1/6.2/6.3 on Linux, traits on macOS,
+iOS Simulator). Details: DocC › Swift versions, platforms and traits.
+
 ## Known limitations / TODO
 
 - **Re-test on macOS with Swift 6.4 (Xcode with the iOS/macOS 27 SDK).** CI's macOS job runs on `macos-26`

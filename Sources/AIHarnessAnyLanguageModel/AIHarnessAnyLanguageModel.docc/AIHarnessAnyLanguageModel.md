@@ -16,6 +16,12 @@ HTTP and on-device vendors through [AnyLanguageModel](https://github.com/mattt/A
 | `huggingface` | Hugging Face Inference Providers (router) | HF token | `https://router.huggingface.co/v1` |
 | `openrouter` | OpenRouter | required | `https://openrouter.ai/api/v1` |
 | `litellm` | a LiteLLM proxy | virtual/master key, optional when local | `http://localhost:4000/v1` |
+| `apple_pcc` | Apple Private Cloud Compute (Swift 6.4+, FoundationModels 27) | — | — |
+| `mlx` | MLX in-process (trait `MLX`) — `model`: Hugging Face id, `options.directory` | — | — |
+| `llama` | llama.cpp in-process (trait `Llama`) — `model`: path to the `.gguf` | — | — |
+| `coreml` | Core ML (trait `CoreML`) — `model`: path to the `.mlmodelc` | — | — |
+
+Optional kinds are compiled only where possible — see ``AIHarnessFeatures``.
 
 ```swift
 let registry = AIProviderRegistry(modules: [AnyLanguageModelModule()], logger: logger)
@@ -38,3 +44,4 @@ network.
 - ``AnyLanguageModelModule``
 - ``AnyLanguageModelProvider``
 - ``HarnessHTTP``
+- ``AIHarnessFeatures``

@@ -44,6 +44,14 @@ public struct AIProviderKind: RawRepresentable, Hashable, Codable, Sendable, Exp
     public static let codexCLI: Self = "codex_cli"
     /// Google Antigravity's CLI (`agy --print`, macOS/Linux): Gemini models with the machine's Antigravity login.
     public static let antigravity: Self = "antigravity"
+    /// Apple Private Cloud Compute (iOS/macOS 27, Swift 6.4+, entitlement). Compiled only where available.
+    public static let applePCC: Self = "apple_pcc"
+    /// An MLX model run in-process (`model` = Hugging Face id or `options.directory`). Trait `MLX`.
+    public static let mlx: Self = "mlx"
+    /// A GGUF model run in-process with llama.cpp (`model` = path to the .gguf file). Trait `Llama`.
+    public static let llama: Self = "llama"
+    /// A compiled Core ML language model (`model` = path to the .mlmodelc). Trait `CoreML`.
+    public static let coreML: Self = "coreml"
     /// Scripted provider for tests, previews and demos.
     public static let fake: Self = "fake"
 

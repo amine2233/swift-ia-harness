@@ -33,7 +33,7 @@ public struct AnyLanguageModelModule: AIProviderModule {
     static let openAICompatible: [AIProviderKind] = [.openai, .huggingface, .openrouter, .litellm]
 
     public var descriptors: [AIProviderDescriptor] {
-        ([.apple, .anthropic, .gemini, .ollama] + Self.openAICompatible)
+        ([.apple, .anthropic, .gemini, .ollama] + Self.openAICompatible + AIHarnessFeatures.optionalKinds)
             .filter { only?.contains($0) ?? true }
             .compactMap(AIProviderDescriptor.builtIn)
     }
@@ -42,7 +42,7 @@ public struct AnyLanguageModelModule: AIProviderModule {
         let http = httpClient
         let descriptor = AIProviderDescriptor.builtIn(config.kind)
         let base: @Sendable (String) -> URL = { fallback in url(config.baseURL ?? descriptor?.defaultBaseURL, default: fallback) }
-        let model: @Sendable () throws -> any LanguageModel
+        let model: @Sendable () async throws -> any LanguageModel
         switch config.kind {
         case .apple:
             model = { try Self.appleModel() }
@@ -66,6 +66,8 @@ public struct AnyLanguageModelModule: AIProviderModule {
                 OpenAILanguageModel(baseURL: base("https://api.openai.com/v1"), apiKey: config.apiKey ?? "",
                                     model: config.model, session: http)
             }
+        case .applePCC, .mlx, .llama, .coreML:
+            model = try Self.optionalModel(for: config)
         default:
             throw AIProviderError.notConfigured("AnyLanguageModelModule does not serve kind '\(config.kind.rawValue)'")
         }
@@ -82,6 +84,52 @@ public struct AnyLanguageModelModule: AIProviderModule {
         return AnyLanguageModelProvider(
             config: config, logger: context.logger, tools: openTools, maxToolCalls: maxToolCalls, model: model
         )
+    }
+
+    /// Kinds that exist only in some builds (Swift 6.4 SDK, package traits). Each branch compiles only
+    /// where its backend exists; elsewhere the kind reports which feature is missing.
+    static func optionalModel(for config: AIProviderConfig) throws -> @Sendable () async throws -> any LanguageModel {
+        func missing(_ what: String) -> AIProviderError {
+            .notConfigured("kind '\(config.kind.rawValue)' is not compiled in this build: \(what)")
+        }
+        switch config.kind {
+        case .applePCC:
+#if canImport(FoundationModels) && compiler(>=6.4) && !os(tvOS)
+            return {
+                if #available(macOS 27.0, iOS 27.0, visionOS 27.0, *) {
+                    let model = PrivateCloudComputeLanguageModel()
+                    if case let .unavailable(reason) = model.availability {
+                        throw AIProviderError.unavailable("Private Cloud Compute: \(reason)")
+                    }
+                    return model
+                }
+                throw AIProviderError.unavailable("Private Cloud Compute needs iOS/macOS 27 or later")
+            }
+#else
+            throw missing("needs an Apple SDK with FoundationModels and Swift 6.4+")
+#endif
+        case .mlx:
+#if MLX
+            let directory = config.options["directory"].map { URL(fileURLWithPath: $0) }
+            return { MLXLanguageModel(modelId: config.model, directory: directory) }
+#else
+            throw missing("enable the `MLX` package trait (Apple platforms)")
+#endif
+        case .llama:
+#if Llama
+            return { LlamaLanguageModel(modelPath: config.model) }
+#else
+            throw missing("enable the `Llama` package trait (Apple platforms)")
+#endif
+        case .coreML:
+#if CoreML
+            return { try await CoreMLLanguageModel(url: URL(fileURLWithPath: config.model)) }
+#else
+            throw missing("enable the `CoreML` package trait (Apple platforms)")
+#endif
+        default:
+            throw missing("unknown optional kind")
+        }
     }
 
     static func appleModel() throws -> any LanguageModel {

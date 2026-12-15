@@ -29,11 +29,24 @@ let package = Package(
         /// URLSession client that consumes those frames (iOS/macOS apps, CLIs).
         .library(name: "AIHarnessClient", targets: ["AIHarnessClient"])
     ],
+    // Optional in-process model backends, off by default (heavy, Apple platforms only).
+    // Enable with `swift build --traits MLX,Llama` or `.package(..., traits: ["MLX"])`.
+    traits: [
+        .trait(name: "MLX", description: "Run MLX models in-process (Apple silicon) — kind `mlx`"),
+        .trait(name: "Llama", description: "Run GGUF models with llama.cpp in-process — kind `llama`"),
+        .trait(name: "CoreML", description: "Run Core ML language models — kind `coreml`"),
+        .default(enabledTraits: [])
+    ],
     dependencies: [
         .package(
             url: "https://github.com/mattt/AnyLanguageModel.git",
             from: "0.13.0",
-            traits: ["AsyncHTTPClient"]
+            traits: [
+                "AsyncHTTPClient",
+                .trait(name: "MLX", condition: .when(traits: ["MLX"])),
+                .trait(name: "Llama", condition: .when(traits: ["Llama"])),
+                .trait(name: "CoreML", condition: .when(traits: ["CoreML"]))
+            ]
         ),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),

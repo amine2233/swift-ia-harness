@@ -207,7 +207,9 @@ public struct AIProviderRegistry: Sendable {
             throw AIProviderError.notConfigured(
                 disabled.contains(config.kind)
                     ? "provider kind '\(config.kind.rawValue)' is disabled"
-                    : "no implementation for kind '\(config.kind.rawValue)' (is its module installed?)"
+                    : AIProviderDescriptor.builtIn(config.kind) != nil
+                        ? "kind '\(config.kind.rawValue)' is not available in this build (its module is not installed, or it needs a package trait or a newer Swift/SDK — see AIHarnessFeatures)"
+                        : "no implementation for kind '\(config.kind.rawValue)' (is its module installed?)"
             )
         }
 
@@ -268,6 +270,10 @@ extension AIProviderDescriptor {
                              defaultBaseURL: "https://openrouter.ai/api/v1"),
         AIProviderDescriptor(kind: .litellm, displayName: "LiteLLM", transport: .http, requiresAPIKey: true,
                              keyOptionalOnLocalNetwork: true, defaultBaseURL: "http://localhost:4000/v1"),
+        AIProviderDescriptor(kind: .applePCC, displayName: "Apple Private Cloud Compute", transport: .http, isFree: true),
+        AIProviderDescriptor(kind: .mlx, displayName: "MLX (in-process)", transport: .onDevice, isFree: true),
+        AIProviderDescriptor(kind: .llama, displayName: "llama.cpp (in-process)", transport: .onDevice, isFree: true),
+        AIProviderDescriptor(kind: .coreML, displayName: "Core ML", transport: .onDevice, isFree: true),
         AIProviderDescriptor(kind: .claudeCode, displayName: "Claude Code", transport: .cli),
         AIProviderDescriptor(kind: .codexCLI, displayName: "Codex CLI", transport: .cli),
         AIProviderDescriptor(kind: .antigravity, displayName: "Antigravity (Gemini)", transport: .cli),

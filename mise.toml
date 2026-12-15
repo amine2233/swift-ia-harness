@@ -60,6 +60,41 @@ if [[ -n "$failed" ]]; then
 fi
 '''
 
+[tasks.build-swift]
+description = "Build the package and its tests with a given Swift toolchain (compatibility matrix)."
+usage = '''
+arg "<version>" help="Swift version installed with mise, e.g. 6.1, 6.2, 6.4"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mise x "swift@${usage_version?}" -- swift --version
+mise x "swift@${usage_version?}" -- swift build --build-tests
+'''
+
+[tasks.build-traits]
+description = "Build with optional package traits, e.g. MLX,Llama,CoreML (Apple platforms)."
+usage = '''
+arg "<traits>" help="Comma-separated traits"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+swift --version
+swift build --build-tests --traits "${usage_traits?}"
+'''
+
+[tasks.build-ios]
+description = "Build the package and the iOS feature module for the iOS Simulator (macOS + Xcode)."
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+xcodebuild -version
+xcodebuild build -scheme swift-ia-harness-Package -destination "generic/platform=iOS Simulator" -quiet
+(cd Examples/iOSApp/TicketDrafterFeature && \
+  xcodebuild build -scheme TicketDrafterFeature -destination "generic/platform=iOS Simulator" -quiet)
+'''
+
 [tasks.serve-example]
 description = "Run the example Vapor backend on :8080 (demo provider unless keys are set)."
 dir = "Examples/VaporBackend"

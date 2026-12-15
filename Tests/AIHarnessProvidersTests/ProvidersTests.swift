@@ -155,4 +155,28 @@ struct ProvidersTests {
             try AIProviderConfig(id: "g", kind: .antigravity, name: "G", model: "m", mcpServers: ["board"])) }
     }
 #endif
+
+    @Test
+    func optionalKindsFollowWhatWasCompiled() throws {
+        let kinds = Set(AIProviderRegistry.standard().kinds)
+        for (feature, kind) in [(AIHarnessFeatures.Feature.privateCloudCompute, AIProviderKind.applePCC),
+                                (.mlx, .mlx), (.llama, .llama), (.coreML, .coreML)] {
+            #expect(kinds.contains(kind) == AIHarnessFeatures.isCompiled(feature), "\(kind)")
+        }
+#if compiler(>=6.4)
+        #expect(AIHarnessFeatures.isCompiled(.swift6_4))
+#endif
+#if !canImport(FoundationModels)
+        #expect(!AIHarnessFeatures.isCompiled(.foundationModels))
+        #expect(!AIHarnessFeatures.isCompiled(.privateCloudCompute))
+#endif
+#if !MLX
+        do {
+            _ = try AIProviderRegistry.standard().make(AIProviderConfig(id: "m", kind: .mlx, name: "M", model: "mlx-community/x"))
+            Issue.record("mlx should not be available without the trait")
+        } catch let error as AIProviderError {
+            #expect(error.localizedDescription.contains("not available in this build"))
+        }
+#endif
+    }
 }
