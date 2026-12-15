@@ -14,9 +14,7 @@ let harnessTraits: [String] = Context.environment["HARNESS_TRAITS"].map {
 
 // SwiftPM may fail to resolve trait-enabled graphs ("exhausted attempts to resolve the dependencies graph",
 // swift-package-manager#9286): declaring each trait's underlying package directly works around it.
-let traitWorkaroundDependencies: [Package.Dependency] = (harnessTraits.isEmpty ? [] : [
-    .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0")
-]) + harnessTraits.flatMap { trait -> [Package.Dependency] in
+let traitWorkaroundDependencies: [Package.Dependency] = harnessTraits.flatMap { trait -> [Package.Dependency] in
     switch trait {
     case "MLX": [.package(url: "https://github.com/ml-explore/mlx-swift-lm", .upToNextMinor(from: "3.32.3"))]
     case "Llama": [.package(url: "https://github.com/mattt/llama.swift", .upToNextMajor(from: "2.10549.0"))]
