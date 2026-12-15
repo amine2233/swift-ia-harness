@@ -22,29 +22,79 @@ public struct GeneratedDTO<Output: Codable & Sendable>: Codable, Sendable {
 
 extension GeneratedDTO: Equatable where Output: Equatable {}
 
-/// An error on the wire: a stable `code` plus a human message.
+/// An error on the wire: a stable `code`, a human message, and what the caller can do.
+///
+/// Codes: the `GenerationError` ones (`AI_*`), plus `INVALID_REQUEST`, `PAYLOAD_TOO_LARGE`,
+/// `NOT_FOUND`, `INTERNAL` from servers, and client-side `NETWORK_OFFLINE`, `NETWORK_TIMEOUT`,
+/// `SERVER_UNREACHABLE`, `TLS_ERROR`, `HTTP_<status>`, `PROTOCOL_ERROR`, `INCOMPLETE_STREAM`, `CANCELLED`.
 public struct ErrorDTO: Codable, Sendable, Equatable, Error, LocalizedError {
     public let code: String
     public let message: String
+    /// Trying again unchanged may succeed.
+    public let retryable: Bool
+    /// Seconds to wait before retrying, when known.
+    public let retryAfter: Double?
+    /// What a person can do about it.
+    public let suggestion: String?
 
-    public init(code: String, message: String) {
+    enum CodingKeys: String, CodingKey {
+        case code, message, retryable, suggestion
+        case retryAfter = "retry_after"
+    }
+
+    public init(code: String, message: String, retryable: Bool = false, retryAfter: Double? = nil, suggestion: String? = nil) {
         self.code = code
         self.message = message
+        self.retryable = retryable
+        self.retryAfter = retryAfter
+        self.suggestion = suggestion
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.code = try container.decodeIfPresent(String.self, forKey: .code) ?? "UNKNOWN"
+        self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? "unknown error"
+        self.retryable = try container.decodeIfPresent(Bool.self, forKey: .retryable) ?? false
+        self.retryAfter = try container.decodeIfPresent(Double.self, forKey: .retryAfter)
+        self.suggestion = try container.decodeIfPresent(String.self, forKey: .suggestion)
     }
 
     public init(_ error: any Error) {
-        if let error = error as? GenerationError {
-            self.init(code: error.code, message: error.localizedDescription)
-        } else if let error = error as? ErrorDTO {
+        if let error = error as? ErrorDTO {
             self = error
+        } else if let error = error as? GenerationError {
+            self.init(
+                code: error.code, message: error.localizedDescription, retryable: error.isRetryable,
+                retryAfter: error.retryAfter, suggestion: error.recoverySuggestion
+            )
         } else if error is CancellationError {
             self.init(code: "CANCELLED", message: "cancelled")
+        } else if let error = error as? AIProviderError {
+            self.init(GenerationError(error))
+        } else if let error = error as? DecodingError {
+            self.init(code: "PROTOCOL_ERROR", message: "unexpected data: \(Self.describe(error))",
+                      suggestion: "Client and server versions may not match.")
         } else {
             self.init(code: "INTERNAL", message: (error as? LocalizedError)?.errorDescription ?? String(describing: error))
         }
     }
 
     public var errorDescription: String? { message }
+    public var recoverySuggestion: String? { suggestion }
+
+    static func describe(_ error: DecodingError) -> String {
+        switch error {
+        case let .keyNotFound(key, context): "missing '\(key.stringValue)' at \(path(context))"
+        case let .typeMismatch(_, context), let .valueNotFound(_, context): "\(context.debugDescription) at \(path(context))"
+        case let .dataCorrupted(context): context.debugDescription
+        @unknown default: String(describing: error)
+        }
+    }
+
+    private static func path(_ context: DecodingError.Context) -> String {
+        let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+        return path.isEmpty ? "root" : path
+    }
 }
 
 public struct TextDTO: Codable, Sendable, Equatable {

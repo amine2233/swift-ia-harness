@@ -6,13 +6,20 @@ import Vapor
 
 /// The AI endpoints. Nothing here writes anything: the client reviews the
 /// draft and decides what to do with it.
+///
+/// Errors: every failure is an `ErrorDTO` (`code`, `message`, `retryable`, `retry_after`,
+/// `suggestion`). JSON requests get it as the body with a matching status (see
+/// `HTTPStatus(errorCode:)`); streamed requests get it as a final `error` frame on a 200,
+/// since the status line is already sent.
 struct AIRoutes: RouteCollection {
     let generator: StructuredGenerator
+    /// Larger bodies are refused with 413 before decoding.
+    static let maxBodySize: ByteCount = "64kb"
 
     func boot(routes: any RoutesBuilder) throws {
         let api = routes.grouped("api")
         api.get("ai", "providers", use: providers)
-        api.post("tickets", "draft", use: draftTicket)
+        api.on(.POST, "tickets", "draft", body: .collect(maxSize: Self.maxBodySize), use: draftTicket)
     }
 
     struct ProviderDTO: Content {
@@ -21,26 +28,35 @@ struct AIRoutes: RouteCollection {
         let name: String
         let model: String
         let isDefault: Bool
+        /// False when the provider needs a key and none is configured: clients can hide or flag it.
+        let ready: Bool
 
         enum CodingKeys: String, CodingKey {
-            case id, kind, name, model
+            case id, kind, name, model, ready
             case isDefault = "default"
         }
     }
 
     /// `GET /api/ai/providers`: what a client may pick from. Never returns keys.
     func providers(req: Request) async throws -> [ProviderDTO] {
-        let (providers, defaultId) = try await generator.providers()
-        return providers.map {
-            ProviderDTO(id: $0.id, kind: $0.kind.rawValue, name: $0.name, model: $0.model, isDefault: $0.id == defaultId)
+        try await generator.providerInfos().map {
+            ProviderDTO(id: $0.id, kind: $0.kind.rawValue, name: $0.name, model: $0.model, isDefault: $0.isDefault, ready: $0.isReady)
         }
     }
 
     /// `POST /api/tickets/draft` `{"idea": "...", "existing_titles": [...], "provider": "id"?}`.
-    /// JSON by default; with `Accept: text/event-stream` it streams `GenerationFrame`s,
-    /// failures arriving as an `error` frame on a 200.
     func draftTicket(req: Request) async throws -> Response {
-        let body = try req.content.decode(DraftTicketRequest.self)
+        // `.collect(maxSize:)` stops streamed bodies; this also covers bodies collected upstream
+        if let size = req.body.data?.readableBytes, size > Self.maxBodySize.value {
+            throw Abort(.payloadTooLarge)
+        }
+        let body: DraftTicketRequest
+        do {
+            body = try req.content.decode(DraftTicketRequest.self)
+        } catch {
+            throw Abort(.badRequest, reason: "invalid JSON body: \(Self.describe(error))")
+        }
+        try body.validate() // 422 before any token is spent
         return try await respond(to: req, task: DraftTicketTask(body), providerId: body.provider)
     }
 
@@ -50,16 +66,14 @@ struct AIRoutes: RouteCollection {
         task: Task,
         providerId: String?
     ) async throws -> Response where Task.Output: Codable, Task.Partial: Codable {
-        guard req.headers.accept.contains(where: { $0.mediaType == .eventStream }) else {
-            do {
-                let generated = try await generator.generate(task, providerId: providerId)
-                return try await GeneratedDTO(generated).encodeResponse(for: req)
-            } catch {
-                return try Self.errorResponse(error)
-            }
+        guard Self.wantsEventStream(req) else {
+            // errors go to ApiErrorMiddleware → ErrorDTO + status
+            let generated = try await generator.generate(task, providerId: providerId)
+            return try await GeneratedDTO(generated).encodeResponse(for: req)
         }
 
         let events = generator.stream(task, providerId: providerId)
+        let logger = req.logger
         let response = Response(status: .ok)
         response.headers.contentType = .eventStream
         response.headers.cacheControl = .init(noCache: true)
@@ -67,32 +81,56 @@ struct AIRoutes: RouteCollection {
         response.body = .init(asyncStream: { writer in
             do {
                 for try await event in events {
-                    try await writer.write(.buffer(ByteBuffer(data: GenerationFrame(event).encoded())))
+                    let frame = try GenerationFrame(event).encoded()
+                    do {
+                        try await writer.write(.buffer(ByteBuffer(data: frame)))
+                    } catch {
+                        // the client went away: leaving the loop drops `events`, which cancels the generation
+                        logger.notice("client disconnected during a stream", metadata: ["error": "\(error)"])
+                        return
+                    }
                 }
             } catch {
-                let frame = GenerationFrame<Task.Output, Task.Partial>.error(ErrorDTO(error))
-                try await writer.write(.buffer(ByteBuffer(data: frame.encoded())))
+                let dto = ErrorDTO(error)
+                if dto.code != "CANCELLED" {
+                    logger.warning("stream ended with an error", metadata: ["code": "\(dto.code)"])
+                }
+                if let frame = try? GenerationFrame<Task.Output, Task.Partial>.error(dto).encoded() {
+                    try? await writer.write(.buffer(ByteBuffer(data: frame)))
+                }
             }
-            try await writer.write(.end)
+            try? await writer.write(.end)
         })
         return response
     }
 
-    static func errorResponse(_ error: any Error) throws -> Response {
-        let dto = ErrorDTO(error)
-        let status: HTTPResponseStatus = switch dto.code {
-        case "AI_INVALID_INPUT": .badRequest
-        case "AI_PROVIDER_NOT_FOUND": .notFound
-        case "AI_NOT_CONFIGURED": .serviceUnavailable
-        default: .badGateway
+    /// Only an explicit `text/event-stream` (Vapor's media-type equality treats `*/*` as a match).
+    static func wantsEventStream(_ req: Request) -> Bool {
+        req.headers[.accept].contains { header in
+            header.lowercased().split(separator: ",").contains {
+                $0.trimmingCharacters(in: .whitespaces).hasPrefix("text/event-stream")
+            }
         }
-        let response = Response(status: status)
-        try response.content.encode(dto, as: .json)
-        return response
+    }
+
+    static func describe(_ error: any Error) -> String {
+        if let error = error as? DecodingError {
+            switch error {
+            case let .keyNotFound(key, _): return "missing '\(key.stringValue)'"
+            case let .typeMismatch(_, context), let .valueNotFound(_, context):
+                return "wrong type at '\(context.codingPath.map(\.stringValue).joined(separator: "."))'"
+            case let .dataCorrupted(context): return context.debugDescription
+            @unknown default: break
+            }
+        }
+        return (error as? any AbortError)?.reason ?? String(describing: error)
     }
 }
 
 extension GeneratedDTO: @retroactive AsyncResponseEncodable, @retroactive ResponseEncodable,
+    @retroactive AsyncRequestDecodable, @retroactive RequestDecodable, @retroactive Content {}
+
+extension ErrorDTO: @retroactive AsyncResponseEncodable, @retroactive ResponseEncodable,
     @retroactive AsyncRequestDecodable, @retroactive RequestDecodable, @retroactive Content {}
 
 extension HTTPMediaType {

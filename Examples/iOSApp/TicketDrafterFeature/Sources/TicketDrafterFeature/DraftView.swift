@@ -6,9 +6,14 @@ import TicketDraftKit
 /// "Draft with AI": type an idea, watch the ticket being written, review it.
 public struct DraftView: View {
     @Bindable var model: DraftModel
+    var openSettings: () -> Void = {}
+    var checkServer: () -> Void = {}
+    @FocusState private var ideaFocused: Bool
 
-    public init(model: DraftModel) {
+    public init(model: DraftModel, openSettings: @escaping () -> Void = {}, checkServer: @escaping () -> Void = {}) {
         self.model = model
+        self.openSettings = openSettings
+        self.checkServer = checkServer
     }
 
     public var body: some View {
@@ -17,6 +22,7 @@ public struct DraftView: View {
                 TextField("Describe the ticket in a sentence", text: $model.idea, axis: .vertical)
                     .lineLimit(2 ... 5)
                     .disabled(model.isRunning)
+                    .focused($ideaFocused)
                 HStack {
                     Button(model.isRunning ? "Drafting…" : "Draft with AI", systemImage: "sparkles") { model.start() }
                         .disabled(!model.canStart)
@@ -43,8 +49,17 @@ public struct DraftView: View {
                 Section("Writing…") { PartialCard(partial: model.preview) }
             }
 
-            if case let .failed(message) = model.phase {
-                Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            if let failure = model.failure {
+                Section {
+                    FailureView(failure: failure) { action in
+                        switch action {
+                        case .retry: model.retry()
+                        case .openSettings: openSettings()
+                        case .checkServer: checkServer()
+                        case .editInput: ideaFocused = true
+                        }
+                    }
+                }
             }
 
             if !model.rawOutput.isEmpty {
@@ -56,6 +71,51 @@ public struct DraftView: View {
             }
         }
         .animation(.default, value: model.preview)
+    }
+}
+
+/// What went wrong, what to do, and the buttons that help.
+struct FailureView: View {
+    let failure: DraftFailure
+    let perform: (DraftFailure.Action) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(failure.message, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+            if let suggestion = failure.suggestion {
+                Text(suggestion).font(.callout).foregroundStyle(.secondary)
+            }
+            if let retryAfter = failure.retryAfter {
+                Text("You can retry in \(Int(retryAfter.rounded(.up))) s.").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                ForEach(failure.actions, id: \.self) { action in
+                    Button(title(action), systemImage: icon(action)) { perform(action) }
+                        .buttonStyle(.bordered)
+                }
+            }
+            Text(failure.code).font(.caption2.monospaced()).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func title(_ action: DraftFailure.Action) -> String {
+        switch action {
+        case .retry: "Retry"
+        case .openSettings: "Settings"
+        case .checkServer: "Server URL"
+        case .editInput: "Edit idea"
+        }
+    }
+
+    private func icon(_ action: DraftFailure.Action) -> String {
+        switch action {
+        case .retry: "arrow.clockwise"
+        case .openSettings: "gearshape"
+        case .checkServer: "network"
+        case .editInput: "pencil"
+        }
     }
 }
 

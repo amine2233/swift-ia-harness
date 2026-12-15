@@ -39,4 +39,17 @@ struct DraftTicketTaskTests {
     func emptyIdeaIsRejectedBeforeCallingAModel() async {
         await #expect(throws: GenerationError.self) { _ = try await DraftTicketTask(idea: "  ").makePrompt() }
     }
+
+    @Test
+    func requestValidationCoversTheLimits() {
+        #expect(throws: GenerationError.self) { try DraftTicketRequest(idea: String(repeating: "a", count: 2_001)).validate() }
+        #expect(throws: GenerationError.self) {
+            try DraftTicketRequest(idea: "ok", existingTitles: Array(repeating: "t", count: 201)).validate()
+        }
+        #expect(throws: GenerationError.self) {
+            try DraftTicketRequest(idea: "ok", existingTitles: [String(repeating: "t", count: 301)]).validate()
+        }
+        #expect(throws: GenerationError.self) { try DraftTicketRequest(idea: "ok", provider: "Bad Id").validate() }
+        #expect(throws: Never.self) { try DraftTicketRequest(idea: "ok", existingTitles: ["a"], provider: "claude").validate() }
+    }
 }

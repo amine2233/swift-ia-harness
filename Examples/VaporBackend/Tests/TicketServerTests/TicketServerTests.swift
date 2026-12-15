@@ -76,10 +76,70 @@ struct TicketServerTests {
                 req.headers.replaceOrAdd(name: .accept, value: "text/event-stream")
                 try req.content.encode(DraftTicketRequest(idea: "  "), as: .json)
             }) { res in
-                #expect(res.status == .ok)
-                #expect(res.body.string.contains("event: error"))
+                #expect(res.status == .unprocessableEntity) // validated before streaming starts
                 #expect(res.body.string.contains("AI_INVALID_INPUT"))
             }
         }
+    }
+
+    @Test
+    func validationAndMalformedBodiesGetErrorDTOs() async throws {
+        try await withApp { app in
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                try req.content.encode(DraftTicketRequest(idea: "  "), as: .json)
+            }) { res in
+                #expect(res.status == .unprocessableEntity)
+                let error = try res.content.decode(ErrorDTO.self)
+                #expect(error.code == "AI_INVALID_INPUT")
+            }
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                req.headers.contentType = .json
+                req.body = ByteBuffer(string: #"{"existing_titles": 3}"#)
+            }) { res in
+                #expect(res.status == .badRequest)
+                let error = try res.content.decode(ErrorDTO.self)
+                #expect(error.code == "INVALID_REQUEST")
+            }
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                req.headers.contentType = .json
+                req.body = ByteBuffer(string: #"{"idea":""# + String(repeating: "a", count: 70_000) + #""}"#)
+            }) { res in
+                #expect(res.status == .payloadTooLarge)
+                let error = try res.content.decode(ErrorDTO.self)
+                #expect(error.code == "PAYLOAD_TOO_LARGE")
+            }
+            try await app.testing().test(.GET, "api/nothing") { res in
+                #expect(res.status == .notFound)
+                let error = try res.content.decode(ErrorDTO.self)
+                #expect(error.code == "NOT_FOUND")
+            }
+        }
+    }
+
+    @Test
+    func wildcardAcceptGetsJSONNotAStream() async throws {
+        try await withApp { app in
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .accept, value: "*/*")
+                try req.content.encode(DraftTicketRequest(idea: "add dark mode"), as: .json)
+            }) { res in
+                #expect(res.headers.contentType?.subType == "json")
+                let dto = try res.content.decode(GeneratedDTO<TicketDraft>.self)
+                #expect(dto.output.title == "Add dark mode")
+            }
+        }
+    }
+
+    @Test
+    func providerErrorsMapToStatusesAndRetryAfter() throws {
+        let (status, dto) = ApiErrorMiddleware.classify(GenerationError.rateLimited(retryAfter: 7, "quota"))
+        #expect(status == .tooManyRequests)
+        #expect(dto.retryAfter == 7)
+        #expect(ApiErrorMiddleware.classify(GenerationError.unauthorized("bad key")).0 == .badGateway)
+        #expect(ApiErrorMiddleware.classify(GenerationError.timeout("slow")).0 == .gatewayTimeout)
+        struct Boom: Error {}
+        let (internalStatus, internalDTO) = ApiErrorMiddleware.classify(Boom())
+        #expect(internalStatus == .internalServerError)
+        #expect(internalDTO.message == "internal server error")
     }
 }

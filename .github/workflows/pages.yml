@@ -1,0 +1,23 @@
+name: Pages
+
+# DocC → GitHub Pages through the shared reusable workflow (amine2233/ci-shared).
+# It runs `mise run build_documentations` (see mise.toml), uploads ./public and deploys it.
+# One-time: Settings → Pages → Source = "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  docs:
+    uses: amine2233/ci-shared/.github/workflows/pages.yml@1.3.2
+    with:
+      main-library-name: AIHarness
+      hosting-base-path: swift-ia-harness
+      platform: macOS

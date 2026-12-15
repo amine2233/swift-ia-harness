@@ -9,13 +9,15 @@ let package = Package(
     products: [.library(name: "TicketDrafterFeature", targets: ["TicketDrafterFeature"])],
     dependencies: [
         .package(name: "swift-ia-harness", path: "../../.."),
-        .package(name: "TicketDraftKit", path: "../../TicketDraftKit")
+        .package(name: "TicketDraftKit", path: "../../TicketDraftKit"),
+        .package(name: "HarnessLogging", path: "../../HarnessLogging")
     ],
     targets: [
         .target(
             name: "TicketDrafterFeature",
             dependencies: [
                 "TicketDraftKit",
+                "HarnessLogging",
                 .product(name: "AIHarness", package: "swift-ia-harness"),
                 .product(name: "AIHarnessWire", package: "swift-ia-harness"),
                 .product(name: "AIHarnessClient", package: "swift-ia-harness"),

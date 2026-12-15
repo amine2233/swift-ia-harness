@@ -15,7 +15,9 @@ public struct RootView: View {
 
     @AppStorage("source") private var source: Source = .demo
     @AppStorage("serverURL") private var serverURL = "http://127.0.0.1:8080"
-    @State private var model = DraftModel(engine: LocalDraftEngine.demo())
+    @State private var model = DraftModel(engine: LocalDraftEngine.demo(), logger: AppLogging.shared.ai)
+    @State private var serverError: String?
+    @FocusState private var serverFieldFocused: Bool
     @State private var settings = ProviderSettings()
     @State private var showingSettings = false
 
@@ -29,7 +31,14 @@ public struct RootView: View {
 
     public var body: some View {
         NavigationStack {
-            DraftView(model: model)
+            DraftView(
+                model: model,
+                openSettings: { showingSettings = true },
+                checkServer: {
+                    source = .server
+                    serverFieldFocused = true
+                }
+            )
                 .navigationTitle("New ticket")
                 .toolbar {
                     ToolbarItem(placement: Self.leading) {
@@ -47,11 +56,17 @@ public struct RootView: View {
                 }
                 .safeAreaInset(edge: .bottom) {
                     if source == .server {
-                        TextField("Server URL", text: $serverURL)
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            .padding()
-                            .background(.bar)
+                        VStack(alignment: .leading, spacing: 4) {
+                            TextField("Server URL", text: $serverURL)
+                                .textFieldStyle(.roundedBorder)
+                                .plainTextInput(url: true)
+                                .focused($serverFieldFocused)
+                            if let serverError {
+                                Text(serverError).font(.caption).foregroundStyle(.red)
+                            }
+                        }
+                        .padding()
+                        .background(.bar)
                     }
                 }
         }
@@ -68,16 +83,25 @@ public struct RootView: View {
 
     private func updateEngine() {
         model.cancel()
+        serverError = nil
+        let logger = AppLogging.shared.ai
         switch source {
         case .server:
-            model.engine = RemoteDraftEngine(baseURL: URL(string: serverURL) ?? URL(string: "http://127.0.0.1:8080")!)
+            switch RemoteDraftEngine.serverURL(serverURL) {
+            case let .success(url):
+                model.engine = RemoteDraftEngine(baseURL: url, logger: logger)
+            case let .failure(error):
+                // keep the previous engine; drafting is blocked until the URL is fixed
+                serverError = error.message
+                model.engine = InvalidEngine(error: error)
+            }
         case .direct:
             // reads Settings › Providers (and the Keychain) on every draft: a new token applies at once
-            model.engine = LocalDraftEngine.direct(settings: settings)
+            model.engine = LocalDraftEngine.direct(settings: settings, logger: logger)
         case .onDevice:
-            model.engine = LocalDraftEngine.appleOnDevice()
+            model.engine = LocalDraftEngine.appleOnDevice(logger: logger)
         case .demo:
-            model.engine = LocalDraftEngine.demo()
+            model.engine = LocalDraftEngine.demo(logger: logger)
         }
     }
 }

@@ -13,7 +13,7 @@ public final class DraftModel {
         case idle
         case running(GenerationStage.Step)
         case finished
-        case failed(String)
+        case failed(DraftFailure)
     }
 
     public var idea = ""
@@ -28,9 +28,17 @@ public final class DraftModel {
 
     public var engine: any DraftEngine
     private var task: Task<Void, Never>?
+    private var lastRequest: DraftTicketRequest?
+    private let log: ScopedAILogger
 
-    public init(engine: any DraftEngine) {
+    public init(engine: any DraftEngine, logger: any AILogger = NoopAILogger()) {
         self.engine = engine
+        self.log = logger.scoped("TicketDrafter.DraftModel")
+    }
+
+    public var failure: DraftFailure? {
+        if case let .failed(failure) = phase { return failure }
+        return nil
     }
 
     public var isRunning: Bool {
@@ -45,21 +53,48 @@ public final class DraftModel {
     public func start(existingTitles: [String] = []) {
         guard canStart else { return }
 
+        let request = DraftTicketRequest(idea: idea, existingTitles: existingTitles)
+        do {
+            try request.validate() // same rules as the server: no round trip for an obviously bad input
+        } catch {
+            fail(error)
+            return
+        }
+        run(request)
+    }
+
+    /// Runs the last request again (after a transient failure or a settings change).
+    public func retry() {
+        guard !isRunning, let lastRequest else { return }
+        run(lastRequest)
+    }
+
+    private func run(_ request: DraftTicketRequest) {
         reset()
+        lastRequest = request
         phase = .running(.resolve)
-        let stream = engine.draft(DraftTicketRequest(idea: idea, existingTitles: existingTitles))
+        let stream = engine.draft(request)
         task = Task { [weak self] in
             do {
                 for try await frame in stream {
+                    guard !Task.isCancelled else { break }
                     self?.apply(frame)
                 }
-                if let self, self.draft == nil, self.isRunning { self.phase = .failed("the model ended without a result") }
+                if let self, self.draft == nil, self.isRunning {
+                    self.fail(ErrorDTO(code: "INCOMPLETE_STREAM", message: "the model ended without a result", retryable: true))
+                }
             } catch is CancellationError {
                 self?.phase = .idle
             } catch {
-                self?.phase = .failed((error as? LocalizedError)?.errorDescription ?? String(describing: error))
+                self?.fail(error)
             }
         }
+    }
+
+    private func fail(_ error: any Error) {
+        let failure = DraftFailure(error)
+        log.warning("draft failed", ["code": failure.code, "message": failure.message])
+        phase = .failed(failure)
     }
 
     public func cancel() {
@@ -85,7 +120,7 @@ public final class DraftModel {
             usage = result.usage
             phase = .finished
         case let .error(error):
-            phase = .failed(error.message)
+            fail(error)
         }
     }
 

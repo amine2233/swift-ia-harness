@@ -50,37 +50,14 @@ public enum GenerationEvent<Output: Sendable, Partial: Sendable & Equatable>: Se
     case result(Generated<Output>)
 }
 
-/// Errors with a stable `code`, suitable for an API response.
-public enum GenerationError: Error, Equatable, Sendable {
-    case notConfigured
-    case providerNotFound(String)
-    case provider(String)
-    case badOutput(String)
-    case invalidInput(String)
-
-    public var code: String {
-        switch self {
-        case .notConfigured: "AI_NOT_CONFIGURED"
-        case .providerNotFound: "AI_PROVIDER_NOT_FOUND"
-        case .provider: "AI_PROVIDER"
-        case .badOutput: "AI_BAD_OUTPUT"
-        case .invalidInput: "AI_INVALID_INPUT"
-        }
-    }
-}
-
-extension GenerationError: LocalizedError {
-    public var errorDescription: String? {
-        switch self {
-        case .notConfigured: "no AI provider configured"
-        case let .providerNotFound(id): "no AI provider '\(id)'"
-        case let .provider(message), let .badOutput(message), let .invalidInput(message): message
-        }
-    }
-}
-
 /// Runs `StructuredTask`s on the configured providers. The configuration is
 /// read on every call, so edits apply immediately.
+///
+/// Failure handling: every error surfaces as a `GenerationError` (stable `code`,
+/// `isRetryable`, `recoverySuggestion`); transient failures are retried with
+/// backoff while nothing has been streamed yet; `GenerationPolicy` bounds the
+/// time to first token, the whole run and the prompt size; cancelling the
+/// consumer cancels the provider call.
 public struct StructuredGenerator: Sendable {
     /// Hook to renew a credential (OAuth token…) right before a call.
     public typealias CredentialRefresher = @Sendable (AIProviderConfig) async throws -> AIProviderConfig
@@ -88,18 +65,25 @@ public struct StructuredGenerator: Sendable {
     private let configSource: any AIConfigSource
     private let registry: AIProviderRegistry
     private let refresh: CredentialRefresher?
+    private let log: ScopedAILogger
+    public let policy: GenerationPolicy
 
     public init(
         config: any AIConfigSource,
         registry: AIProviderRegistry,
-        refreshCredential: CredentialRefresher? = nil
+        policy: GenerationPolicy = .default,
+        refreshCredential: CredentialRefresher? = nil,
+        logger: any AILogger = NoopAILogger()
     ) {
         self.configSource = config
         self.registry = registry
+        self.policy = policy
         self.refresh = refreshCredential
+        self.log = logger.scoped(AILogSource.generator)
     }
 
     /// Streams the run of `task`; `providerId` nil = the configured default.
+    /// The stream finishes with a `.result` or throws a `GenerationError` (or `CancellationError`).
     public func stream<Task: StructuredTask>(
         _ task: Task,
         providerId: String? = nil
@@ -125,53 +109,128 @@ public struct StructuredGenerator: Sendable {
         for try await event in stream(task, providerId: providerId) {
             if case let .result(generated) = event { return generated }
         }
+        try _Concurrency.Task.checkCancellation() // a cancelled consumer ends the stream early
         throw GenerationError.provider("stream ended without a result")
+    }
+
+    /// What a client may know about a configured provider (no secrets).
+    public struct ProviderInfo: Sendable, Equatable {
+        public let id: String
+        public let kind: AIProviderKind
+        public let name: String
+        public let model: String
+        public let isDefault: Bool
+        /// False when the kind needs an API key and none is configured.
+        public let isReady: Bool
+    }
+
+    /// The configured providers with their readiness.
+    public func providerInfos() async throws -> [ProviderInfo] {
+        let config = try await loadConfig()
+        return config.providers.map {
+            ProviderInfo(
+                id: $0.id, kind: $0.kind, name: $0.name, model: $0.model,
+                isDefault: $0.id == config.defaultProviderId,
+                isReady: !$0.kind.requiresAPIKey || $0.hasAPIKey
+            )
+        }
     }
 
     /// The providers a client may pick from (no secrets).
     public func providers() async throws -> (providers: [AIProviderConfig], defaultId: String?) {
-        let config = try await configSource.current()
+        let config = try await loadConfig()
         return (config.providers.map { var copy = $0; copy.apiKey = nil; return copy }, config.defaultProviderId)
     }
+
+    // MARK: - Run
 
     private func run<Task: StructuredTask>(
         _ task: Task,
         providerId: String?,
-        emit: @Sendable (GenerationEvent<Task.Output, Task.Partial>) -> Void
+        emit: @escaping @Sendable (GenerationEvent<Task.Output, Task.Partial>) -> Void
     ) async throws {
         let started = Date()
-        func stage(_ step: GenerationStage.Step, _ detail: String? = nil) {
+        let stage: @Sendable (GenerationStage.Step, String?) -> Void = { step, detail in
             emit(.stage(GenerationStage(step, detail: detail, elapsedMs: Int(Date().timeIntervalSince(started) * 1_000))))
         }
 
-        stage(.resolve)
+        stage(.resolve, nil)
         let (provider, config) = try await resolve(providerId)
         stage(.resolve, "\(config.name) (\(config.model))")
+        var meta: AILogMetadata = ["task": task.schemaName, "provider": config.id, "model": config.model]
 
-        stage(.context)
-        let prompt = try await task.makePrompt()
-        let request = CompletionRequest(
-            system: task.systemPrompt,
-            prompt: prompt,
-            schema: task.schema,
-            schemaName: task.schemaName,
-            maxTokens: config.maxTokens ?? 2_048
-        )
+        stage(.context, nil)
+        let request = try await makeRequest(task, config: config, meta: meta)
         stage(.context, "~\(request.prompt.count / 4) prompt tokens")
+        meta["prompt_chars"] = String(request.prompt.count)
+        log.info("generation started", meta)
 
-        stage(.wait)
+        var attempt = 1
+        while true {
+            let progress = Progress()
+            do {
+                let generated = try await withDeadlines(progress: progress) {
+                    try await self.attempt(task, request: request, provider: provider, config: config,
+                                           progress: progress, started: started, stage: stage, emit: emit)
+                }
+                stage(.done, nil)
+                log.info("generation finished", meta.merging(Self.metadata(generated.usage).merging([
+                    "duration_ms": Self.ms(since: started), "answer_model": generated.model, "attempts": String(attempt)
+                ]) { $1 }) { $1 })
+                emit(.result(generated))
+                return
+            } catch is CancellationError {
+                log.notice("generation cancelled", meta.merging(["duration_ms": Self.ms(since: started)]) { $1 })
+                throw CancellationError()
+            } catch {
+                let failure = GenerationError.wrap(error)
+                let streamed = await progress.hasOutput
+                guard failure.isRetryable, attempt < policy.maxAttempts, !streamed else {
+                    log.error("generation failed", meta.merging([
+                        "code": failure.code, "error": failure.localizedDescription,
+                        "attempts": String(attempt), "duration_ms": Self.ms(since: started)
+                    ]) { $1 })
+                    throw failure
+                }
+                let delay = policy.delay(after: attempt, error: failure)
+                log.warning("retrying after a transient failure", meta.merging([
+                    "code": failure.code, "error": failure.localizedDescription,
+                    "attempt": String(attempt), "delay_ms": String(Int(delay.seconds * 1_000))
+                ]) { $1 })
+                stage(.wait, "retry \(attempt + 1)/\(policy.maxAttempts) in \(String(format: "%.1f", delay.seconds))s: \(failure.code)")
+                try await _Concurrency.Task.sleep(for: delay)
+                attempt += 1
+            }
+        }
+    }
+
+    /// One call to the provider, consumed until `.done`.
+    private func attempt<Task: StructuredTask>(
+        _ task: Task,
+        request: CompletionRequest,
+        provider: any AIProvider,
+        config: AIProviderConfig,
+        progress: Progress,
+        started: Date,
+        stage: @escaping @Sendable (GenerationStage.Step, String?) -> Void,
+        emit: @escaping @Sendable (GenerationEvent<Task.Output, Task.Partial>) -> Void
+    ) async throws -> Generated<Task.Output> {
+        stage(.wait, nil)
         var usage = CompletionUsage()
         var lastPartial: Task.Partial?
-        var streaming = false
         do {
             for try await event in provider.stream(request) {
                 try _Concurrency.Task.checkCancellation()
                 switch event {
                 case let .text(delta):
-                    if !streaming { stage(.stream); streaming = true }
+                    if await progress.markOutput() {
+                        stage(.stream, nil)
+                        log.debug("first token", ["provider": config.id, "ttft_ms": Self.ms(since: started)])
+                    }
                     emit(.text(delta))
                 case let .snapshot(data):
-                    if !streaming { stage(.stream); streaming = true }
+                    if await progress.markOutput() { stage(.stream, nil) }
+                    // a partial that does not decode is simply not shown
                     if let partial = task.partial(from: data), partial != lastPartial {
                         lastPartial = partial
                         emit(.partial(partial))
@@ -180,32 +239,115 @@ public struct StructuredGenerator: Sendable {
                     usage = reported
                     emit(.usage(reported))
                 case let .done(json, model):
-                    stage(.validate)
+                    stage(.validate, nil)
                     let output: Task.Output
                     do {
                         output = try task.parse(json)
+                    } catch let error as GenerationError {
+                        throw error
                     } catch {
+                        log.warning("answer rejected by the task", [
+                            "provider": config.id, "reason": error.localizedDescription, "json_bytes": String(json.count)
+                        ])
                         throw GenerationError.badOutput(
                             "\(config.name) returned an unusable answer: \(error.localizedDescription)"
                         )
                     }
                     let priced = Self.priced(usage, for: config)
                     if priced != usage { emit(.usage(priced)) }
-                    stage(.done)
-                    emit(.result(Generated(output: output, providerId: config.id, model: model, usage: priced)))
-                    return
+                    return Generated(output: output, providerId: config.id, model: model, usage: priced)
                 }
             }
-        } catch let error as GenerationError {
-            throw error
         } catch is CancellationError {
             throw CancellationError()
-        } catch let error as AIProviderError {
-            throw GenerationError.provider(error.localizedDescription)
         } catch {
-            throw GenerationError.provider(String(describing: error))
+            throw GenerationError.wrap(error)
         }
         throw GenerationError.provider("\(config.name) ended the stream without a result")
+    }
+
+    /// Runs `operation` under the policy's first-token and total deadlines.
+    private func withDeadlines<T: Sendable>(
+        progress: Progress,
+        _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let policy = policy
+        guard policy.timeout != nil || policy.firstTokenTimeout != nil else { return try await operation() }
+
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                let clock = ContinuousClock()
+                let start = clock.now
+                if let firstToken = policy.firstTokenTimeout, firstToken < (policy.timeout ?? .seconds(Int.max)) {
+                    try await _Concurrency.Task.sleep(for: firstToken)
+                    if await !progress.hasOutput {
+                        throw GenerationError.timeout("no answer from the model within \(Int(firstToken.seconds))s")
+                    }
+                }
+                guard let total = policy.timeout else {
+                    try await _Concurrency.Task.sleep(for: .seconds(Int.max))
+                    throw CancellationError()
+                }
+                let remaining = total - (clock.now - start)
+                if remaining > .zero { try await _Concurrency.Task.sleep(for: remaining) }
+                throw GenerationError.timeout("the model did not finish within \(Int(total.seconds))s")
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw CancellationError() }
+            return first
+        }
+    }
+
+    private func makeRequest<Task: StructuredTask>(
+        _ task: Task,
+        config: AIProviderConfig,
+        meta: AILogMetadata
+    ) async throws -> CompletionRequest {
+        let prompt: String
+        do {
+            prompt = try await task.makePrompt()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let failure = (error as? GenerationError) ?? .invalidInput(error.localizedDescription)
+            log.warning("prompt rejected", meta.merging(["code": failure.code, "error": failure.localizedDescription]) { $1 })
+            throw failure
+        }
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw GenerationError.invalidInput("the prompt is empty")
+        }
+        guard prompt.count <= policy.maxPromptCharacters else {
+            log.warning("prompt too long", meta.merging(["prompt_chars": String(prompt.count)]) { $1 })
+            throw GenerationError.invalidInput(
+                "the input is too long (\(prompt.count) characters, max \(policy.maxPromptCharacters))"
+            )
+        }
+        guard task.schema.objectValue != nil else {
+            throw GenerationError.configuration("task '\(task.schemaName)' has a schema that is not a JSON object")
+        }
+        return CompletionRequest(
+            system: task.systemPrompt,
+            prompt: prompt,
+            schema: task.schema,
+            schemaName: task.schemaName,
+            maxTokens: config.maxTokens ?? 2_048
+        )
+    }
+
+    // MARK: - Helpers
+
+    static func ms(since start: Date) -> String {
+        String(Int(Date().timeIntervalSince(start) * 1_000))
+    }
+
+    static func metadata(_ usage: CompletionUsage) -> AILogMetadata {
+        var meta: AILogMetadata = [:]
+        if let input = usage.inputTokens { meta["input_tokens"] = String(input) }
+        if let output = usage.outputTokens { meta["output_tokens"] = String(output) }
+        if let cost = usage.costUSD { meta["cost_usd"] = String(format: "%.6f", cost) }
+        if usage.estimated { meta["cost_estimated"] = "true" }
+        return meta
     }
 
     /// Vendor-reported cost wins; otherwise the configured pricing, or zero for local models.
@@ -222,21 +364,77 @@ public struct StructuredGenerator: Sendable {
         return priced
     }
 
+    private func loadConfig() async throws -> AIConfig {
+        do {
+            return try await configSource.current()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as GenerationError {
+            log.error("cannot read the AI configuration", ["code": error.code, "error": error.localizedDescription])
+            throw error
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            log.error("cannot read the AI configuration", ["error": message])
+            throw GenerationError.configuration("cannot read the AI configuration: \(message)")
+        }
+    }
+
     private func resolve(_ id: String?) async throws -> (any AIProvider, AIProviderConfig) {
-        let config = try await configSource.current()
+        let config = try await loadConfig()
         var selected: AIProviderConfig
         if let id {
-            guard let found = config.provider(id) else { throw GenerationError.providerNotFound(id) }
+            guard let found = config.provider(id) else {
+                log.warning("unknown provider requested", ["provider": id])
+                throw GenerationError.providerNotFound(id)
+            }
             selected = found
         } else {
-            guard let found = config.defaultProvider else { throw GenerationError.notConfigured }
+            guard let found = config.defaultProvider else {
+                log.warning("no AI provider configured")
+                throw GenerationError.notConfigured
+            }
             selected = found
         }
-        if let refresh { selected = try await refresh(selected) }
+        if selected.kind.requiresAPIKey, !selected.hasAPIKey {
+            let source = selected.apiKeyEnv.map { " (expected in $\($0))" } ?? ""
+            log.warning("provider has no API key", ["provider": selected.id, "api_key_env": selected.apiKeyEnv ?? ""])
+            throw GenerationError.unauthorized("\(selected.name) has no API key\(source)")
+        }
+        if let refresh {
+            do {
+                selected = try await refresh(selected)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                let failure = GenerationError.wrap(error)
+                log.error("credential refresh failed", ["provider": selected.id, "code": failure.code])
+                throw failure
+            }
+        }
         do {
             return try (registry.make(selected), selected)
         } catch {
-            throw GenerationError.provider((error as? LocalizedError)?.errorDescription ?? String(describing: error))
+            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            log.error("cannot create provider", ["provider": selected.id, "kind": selected.kind.rawValue, "error": message])
+            throw GenerationError.configuration(message)
         }
+    }
+}
+
+/// Whether the current attempt has streamed anything yet (decides retries and the first-token deadline).
+final actor Progress {
+    private(set) var hasOutput = false
+
+    /// Returns true the first time.
+    func markOutput() -> Bool {
+        defer { hasOutput = true }
+        return !hasOutput
+    }
+}
+
+extension Duration {
+    var seconds: Double {
+        let (seconds, attoseconds) = components
+        return Double(seconds) + Double(attoseconds) / 1e18
     }
 }

@@ -8,13 +8,15 @@ extension AIProviderRegistry {
     ///
     /// Compose with your own kinds:
     /// `AIProviderRegistry.standard().merging(myRegistry)`.
+    /// `logger` is handed to every provider it creates (source `AIHarness.Providers…`).
     public static func standard(
         claudeExecutable: String = "claude",
-        disabled: Set<AIProviderKind> = []
+        disabled: Set<AIProviderKind> = [],
+        logger: any AILogger = NoopAILogger()
     ) -> AIProviderRegistry {
         var registry = AIProviderRegistry(disabled: disabled)
         registry.register(.apple) { config in
-            AnyLanguageModelProvider(config: config) {
+            AnyLanguageModelProvider(config: config, logger: logger) {
 #if canImport(FoundationModels)
                 if #available(macOS 26.0, iOS 26.0, visionOS 26.0, *) {
                     let model = SystemLanguageModel.default
@@ -30,7 +32,7 @@ extension AIProviderRegistry {
             }
         }
         registry.register(.anthropic) { config in
-            AnyLanguageModelProvider(config: config) {
+            AnyLanguageModelProvider(config: config, logger: logger) {
                 guard let key = config.apiKey else { throw AIProviderError.notConfigured("\(config.name) has no API key") }
 
                 return AnthropicLanguageModel(
@@ -41,7 +43,7 @@ extension AIProviderRegistry {
             }
         }
         registry.register(.openai) { config in
-            AnyLanguageModelProvider(config: config) {
+            AnyLanguageModelProvider(config: config, logger: logger) {
                 OpenAILanguageModel(
                     baseURL: url(config.baseURL, default: "https://api.openai.com/v1"),
                     apiKey: config.apiKey ?? "",
@@ -50,7 +52,7 @@ extension AIProviderRegistry {
             }
         }
         registry.register(.gemini) { config in
-            AnyLanguageModelProvider(config: config) {
+            AnyLanguageModelProvider(config: config, logger: logger) {
                 guard let key = config.apiKey else { throw AIProviderError.notConfigured("\(config.name) has no API key") }
 
                 return GeminiLanguageModel(
@@ -61,7 +63,7 @@ extension AIProviderRegistry {
             }
         }
         registry.register(.ollama) { config in
-            AnyLanguageModelProvider(config: config) {
+            AnyLanguageModelProvider(config: config, logger: logger) {
                 OllamaLanguageModel(
                     baseURL: url(config.baseURL, default: "http://127.0.0.1:11434"),
                     model: config.model
@@ -70,7 +72,11 @@ extension AIProviderRegistry {
         }
 #if os(macOS) || os(Linux)
         registry.register(.claudeCode) { config in
-            ClaudeCodeProvider(config: config, executable: config.options["executable"] ?? claudeExecutable)
+            ClaudeCodeProvider(
+                config: config,
+                executable: config.options["executable"] ?? claudeExecutable,
+                logger: logger
+            )
         }
 #endif
         return registry

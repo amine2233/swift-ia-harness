@@ -35,11 +35,11 @@ description = "Run the package tests."
 run = "swift test"
 
 [tasks.test-examples]
-description = "Run the tests of the examples (TicketDraftKit, Vapor backend, iOS feature module)."
+description = "Run the tests of the examples (HarnessLogging, TicketDraftKit, Vapor backend, iOS feature module)."
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-for dir in Examples/TicketDraftKit Examples/VaporBackend Examples/iOSApp/TicketDrafterFeature; do
+for dir in Examples/HarnessLogging Examples/TicketDraftKit Examples/VaporBackend Examples/iOSApp/TicketDrafterFeature; do
     echo "::group::swift test ($dir)"
     (cd "$dir" && swift test)
     echo "::endgroup::"
@@ -121,24 +121,31 @@ description = "Run all static checks (code + documentation)."
 depends = ["check_code", "check_documentation"]
 
 [tasks.build_documentations]
-description = "Build the documentation using docc"
+description = "Build the combined DocC documentation of every module into ./public (static hosting, GitHub Pages)"
 usage = '''
-arg <platform> help="The default platform" default="macOS" {
-    choices "iOS" "macOS"
-}
-flag "--hosting-base-path <hosting-base-path>" help="Hosting base path" default="" env="HOSTING_BASE_PATH"
-flag "--main-library-name <main-library-name>" help="The main package library" default="AIHarness" env="MAIN_LIBRARY_NAME"
-flag "--serve" help="Start a Python HTTP server after building"
+arg "[platform]" help="Kept for the shared Pages workflow; the docs are platform-independent" default="macOS"
+flag "--hosting-base-path <hosting-base-path>" help="Hosting base path (the repo name on GitHub Pages)" default="swift-ia-harness" env="HOSTING_BASE_PATH"
+flag "--main-library-name <main-library-name>" help="Unused: every module is documented" default="AIHarness" env="MAIN_LIBRARY_NAME"
+flag "--serve" help="Serve ./public on http://localhost:8000 after building"
 '''
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-executor xcodebuild docc\
-    --platform "${usage_platform?}"\
-    --hosting-base-path "${usage_hosting_base_path?}"\
-    --output-path "public"\
-    --verbose
+rm -rf public
+swift package --allow-writing-to-directory public generate-documentation \
+    --target AIHarness --target AIHarnessProviders --target AIHarnessWire --target AIHarnessClient \
+    --enable-experimental-combined-documentation \
+    --transform-for-static-hosting \
+    --hosting-base-path "${usage_hosting_base_path?}" \
+    --output-path public
+# GitHub Pages serves the root: send it to the documentation landing page
+cat > public/index.html <<HTML
+<!doctype html><meta charset="utf-8"><title>swift-ia-harness</title>
+<meta http-equiv="refresh" content="0; url=documentation/">
+<a href="documentation/">Documentation</a>
+HTML
+echo "docs: public/documentation/ (base path /${usage_hosting_base_path})"
 if [[ "${usage_serve:-}" == "true" ]]; then
-    python3 -m http.server -d public
+    python3 -m http.server -d public 8000
 fi
 '''

@@ -30,7 +30,8 @@ struct DraftModelTests {
     func errorFrameBecomesAFailure() {
         let model = DraftModel(engine: LocalDraftEngine.demo())
         model.apply(.error(ErrorDTO(code: "AI_PROVIDER", message: "down")))
-        #expect(model.phase == .failed("down"))
+        #expect(model.failure?.message == "down")
+        #expect(model.failure?.actions == [.retry])
     }
 
     @Test

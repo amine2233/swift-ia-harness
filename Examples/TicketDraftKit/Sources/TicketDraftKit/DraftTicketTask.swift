@@ -21,6 +21,29 @@ public struct DraftTicketRequest: Codable, Sendable, Equatable {
         self.provider = provider
     }
 
+    public static let maxIdeaLength = 2_000
+    public static let maxExistingTitles = 200
+    public static let maxTitleLength = 300
+
+    /// Rejects what a model should never be asked (empty, oversized, malformed ids)
+    /// with `GenerationError.invalidInput`, so a server can answer 422 without spending tokens.
+    public func validate() throws {
+        let idea = idea.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !idea.isEmpty else { throw GenerationError.invalidInput("describe the ticket in a sentence") }
+        guard idea.count <= Self.maxIdeaLength else {
+            throw GenerationError.invalidInput("the idea is too long (\(idea.count) characters, max \(Self.maxIdeaLength))")
+        }
+        guard existingTitles.count <= Self.maxExistingTitles else {
+            throw GenerationError.invalidInput("too many existing titles (\(existingTitles.count), max \(Self.maxExistingTitles))")
+        }
+        if let long = existingTitles.first(where: { $0.count > Self.maxTitleLength }) {
+            throw GenerationError.invalidInput("an existing title is longer than \(Self.maxTitleLength) characters: \(long.prefix(40))…")
+        }
+        if let provider, !AIProviderConfig.isValidId(provider) {
+            throw GenerationError.invalidInput("'\(provider)' is not a valid provider id")
+        }
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.idea = try container.decode(String.self, forKey: .idea)
@@ -63,7 +86,7 @@ public struct DraftTicketTask: StructuredTask {
     }
 
     public func makePrompt() async throws -> String {
-        guard !idea.isEmpty else { throw GenerationError.invalidInput("describe the ticket in a sentence") }
+        try DraftTicketRequest(idea: idea, existingTitles: existingTitles).validate()
 
         var prompt = ""
         if !existingTitles.isEmpty {

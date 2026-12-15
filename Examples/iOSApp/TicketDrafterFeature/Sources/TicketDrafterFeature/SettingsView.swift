@@ -49,6 +49,14 @@ public struct SettingsView: View {
                     ForEach(settings.providers) { Text($0.name).tag(Optional($0.id)) }
                 }
             }
+
+            Section("Diagnostics") {
+                NavigationLink("Logs") { LogsView() }
+            }
+
+            if let error = settings.lastError {
+                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            }
         }
         .navigationTitle("Settings")
         .navigationDestination(for: String.self) { id in

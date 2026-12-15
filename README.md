@@ -1,6 +1,9 @@
 # swift-ia-harness
 
 [![CI](https://github.com/amine2233/swift-ia-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/amine2233/swift-ia-harness/actions/workflows/ci.yml)
+[![Docs](https://github.com/amine2233/swift-ia-harness/actions/workflows/pages.yml/badge.svg)](https://amine2233.github.io/swift-ia-harness/documentation/)
+
+📖 **Documentation (DocC):** https://amine2233.github.io/swift-ia-harness/documentation/
 
 The AI layer of [kanban-harness](https://github.com/amine2233/kanban-harness), extracted into a
 reusable Swift package: ask **any** model for **one typed JSON object**, stream a live preview while it
@@ -18,7 +21,7 @@ types, validate the result, and know what it cost. Works on a server (Linux/macO
 
 | Product | Depends on | What |
 | --- | --- | --- |
-| `AIHarness` | Foundation | `StructuredTask`, `StructuredGenerator`, `AIProvider`, `AIProviderRegistry`, `AIConfig` (+ file/env sources), pricing, `JSONCompleter` (partial JSON), `JSONExtractor`, `FakeProvider`, `PromptKit` |
+| `AIHarness` | Foundation | `StructuredTask`, `StructuredGenerator`, `AIProvider`, `AIProviderRegistry`, `AIConfig` (+ file/env/`.env` sources), pricing, `GenerationError`/`GenerationPolicy` (typed errors, retries, deadlines), `AILogger` (logging protocol), `JSONCompleter` (partial JSON), `JSONExtractor`, `FakeProvider`, `PromptKit` |
 | `AIHarnessProviders` | [AnyLanguageModel](https://github.com/mattt/AnyLanguageModel) | `AIProviderRegistry.standard()`; any JSON Schema becomes a `GenerationSchema` (guided generation, no `@Generable` type needed), plain-text fallback otherwise; Claude Code CLI (macOS/Linux) |
 | `AIHarnessWire` | `AIHarness` | `GenerationFrame` SSE contract (`stage`/`text`/`partial`/`usage`/`result`/`error`) + SSE codec |
 | `AIHarnessClient` | `AIHarnessWire` | `GenerationClient`: URLSession client that streams those frames (iOS/macOS; buffered on Linux) |
@@ -83,10 +86,71 @@ for try await event in generator.stream(SentimentTask(text: "I love it")) {
 // or: let done = try await generator.generate(SentimentTask(text: "…"))
 ```
 
+## Error handling
+
+Every failure ends as a `GenerationError` with a stable `code`, `isRetryable`, `retryAfter` and a
+`recoverySuggestion`:
+
+| Code | When | Vapor status |
+| --- | --- | --- |
+| `AI_INVALID_INPUT` | empty/oversized input, rejected by the task | 422 |
+| `AI_NOT_CONFIGURED` / `AI_PROVIDER_NOT_FOUND` / `AI_CONFIG_INVALID` | setup problems | 503 / 404 / 500 |
+| `AI_UNAUTHORIZED` | missing/invalid key (checked before calling when the kind needs one) | 502 |
+| `AI_RATE_LIMITED` | 429/quota, with `retry_after` | 429 + `Retry-After` |
+| `AI_MODEL_NOT_FOUND` / `AI_INVALID_REQUEST` | unknown/retired model, request refused by the vendor | 502 |
+| `AI_TIMEOUT` / `AI_NETWORK` | no first token / no answer in time, vendor unreachable | 504 / 502 |
+| `AI_BAD_OUTPUT` / `AI_PROVIDER` | answer failed validation, other vendor failure | 502 |
+
+`GenerationPolicy` sets the first-token and total deadlines, the prompt-size limit, and retries transient
+failures with exponential backoff + jitter (honouring `Retry-After`) — only while nothing has been streamed.
+Providers classify HTTP/`URLError`/CLI failures (`AIProviderError.classify`); vendor JSON error bodies are
+reduced to their message. Clients add `NETWORK_OFFLINE`, `NETWORK_TIMEOUT`, `SERVER_UNREACHABLE`, `TLS_ERROR`,
+`HTTP_<status>`, `PROTOCOL_ERROR`, `INCOMPLETE_STREAM`. The Vapor example validates bodies (400/413/422) and
+returns an `ErrorDTO` for every failure; the iOS example shows the message, the suggestion and Retry /
+Settings / Server URL / Edit buttons.
+
+## Logging
+
+Each part logs through the `AILogger` protocol (no logging dependency in the library) under its own source:
+`AIHarness.Generator`, `AIHarness.Providers`, `AIHarness.Providers.ClaudeCode`, `AIHarness.Client`. Only ids,
+models, sizes, timings, tokens, costs and error codes are logged — never prompts, answers or keys.
+
+[`Examples/HarnessLogging`](Examples/HarnessLogging) implements it with **swift-log** and fans out to several
+destinations at once:
+
+| Destination | Type |
+| --- | --- |
+| console | `StreamLogHandler` (or Vapor's `ConsoleLogger` via `.custom`) |
+| file | `FileLogHandler` + `LogFileWriter`: rotation by size, text or JSON lines, one entry per line |
+| Apple unified logging | `OSLogHandler` (Console.app, Xcode, `log stream`) |
+| memory | `MemoryLogHandler` + `LogBuffer` (in-app viewer, bug reports) |
+| anything | `.custom { label, level in … }` |
+
+```swift
+LoggingSetup.bootstrap([.console, .file(try LogFileWriter(url: logURL), format: .jsonLines)], level: .info)
+let ai = SwiftLogAILogger(label: "ai")
+let generator = StructuredGenerator(config: source, registry: .standard(logger: ai), logger: ai)
+```
+
+- **Vapor:** console + `logs/ticket-server.log` (`LOG_FILE`, `LOG_FORMAT=json`, `LOG_MAX_BYTES`, `LOG_MAX_FILES`,
+  level from `LOG_LEVEL` / `--log`). A file that cannot be opened falls back to the console with a warning.
+- **iOS:** OSLog + `Library/Logs/TicketDrafter/app.log` + memory; **Settings › Logs** shows them live, filters by
+  level, shares the file, clears.
+
+## Documentation
+
+DocC catalogs live next to each module (`Sources/*/*.docc`: getting started, configuration & secrets, error
+handling, logging, wire format). `mise run build_documentations` builds the combined docs of the four modules
+into `./public`; [`.github/workflows/pages.yml`](.github/workflows/pages.yml) (shared `ci-shared` Pages workflow)
+publishes them on every push to `main`: https://amine2233.github.io/swift-ia-harness/documentation/
+
+Locally: `mise run build_documentations --serve`, then http://localhost:8000/swift-ia-harness/documentation/.
+
 ## Examples
 
 | Folder | What |
 | --- | --- |
+| [`Examples/HarnessLogging`](Examples/HarnessLogging) | `AILogger` → swift-log, with console, rotating file, OSLog and in-memory destinations. Used by the backend and the app. |
 | [`Examples/TicketDraftKit`](Examples/TicketDraftKit) | The shared use case: `DraftTicketTask` (prompt, schema, lenient parse, partial preview) + `DraftTicketRequest`. Core-only dependency. |
 | [`Examples/VaporBackend`](Examples/VaporBackend) | Vapor 4 server. `GET /api/ai/providers`, `POST /api/tickets/draft` (JSON, or SSE with `Accept: text/event-stream`). Generic `respond(to:task:)` serves any task. |
 | [`Examples/iOSApp`](Examples/iOSApp) | SwiftUI app. Same screen, four engines: **Server** (SSE via `GenerationClient`), **Direct** (your token from Settings › Providers, stored in the Keychain), **On device** (Apple Foundation Models through the same `DraftTicketTask`), **Demo** (fake provider, works in the simulator). |
@@ -197,7 +261,7 @@ Toolchain and tasks come from [`mise.toml`](mise.toml) (Swift 6.4.3, executor, a
 
 ```sh
 mise install
-mise run test            # = test-core + test-examples (TicketDraftKit, Vapor backend, iOS feature module)
+mise run test            # = test-core + test-examples (HarnessLogging, TicketDraftKit, Vapor backend, iOS feature module)
 mise run test-core       # the package only
 mise run lint            # assay: code + documentation
 mise run format

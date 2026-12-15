@@ -19,7 +19,9 @@ let package = Package(
             url: "https://github.com/mattt/AnyLanguageModel.git",
             from: "0.13.0",
             traits: ["AsyncHTTPClient"]
-        )
+        ),
+        // `swift package generate-documentation` (DocC → GitHub Pages, see mise.toml)
+        .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0")
     ],
     targets: [
         .target(name: "AIHarness"),

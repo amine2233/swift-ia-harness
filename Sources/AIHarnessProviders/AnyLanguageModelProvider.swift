@@ -12,15 +12,23 @@ import Foundation
 public struct AnyLanguageModelProvider: AIProvider {
     public let config: AIProviderConfig
     private let make: @Sendable () throws -> any LanguageModel
+    private let log: ScopedAILogger
 
-    public init(config: AIProviderConfig, model: @escaping @Sendable () throws -> any LanguageModel) {
+    public init(
+        config: AIProviderConfig,
+        logger: any AILogger = NoopAILogger(),
+        model: @escaping @Sendable () throws -> any LanguageModel
+    ) {
         self.config = config
         self.make = model
+        self.log = logger.scoped(AILogSource.providers)
     }
 
     public func stream(_ request: CompletionRequest) -> AsyncThrowingStream<CompletionEvent, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
+                let meta: AILogMetadata = ["provider": config.id, "kind": config.kind.rawValue, "model": config.model]
+                let started = Date()
                 do {
                     let model = try make()
                     var options = GenerationOptions()
@@ -28,12 +36,14 @@ public struct AnyLanguageModelProvider: AIProvider {
                     let final: GeneratedContent?
                     let usage: CompletionUsage
                     if let schema = Self.generationSchema(request.schema) {
+                        log.debug("request (guided generation)", meta)
                         let session = LanguageModelSession(model: model, instructions: request.system)
                         (final, usage) = try await Self.pump(
                             session.streamResponse(to: Prompt(request.prompt), schema: schema, options: options),
                             into: continuation
                         )
                     } else {
+                        log.notice("schema not expressible as a GenerationSchema: plain text + JSON extraction", meta)
                         let session = LanguageModelSession(
                             model: model,
                             instructions: Self.plainInstructions(request)
@@ -44,17 +54,31 @@ public struct AnyLanguageModelProvider: AIProvider {
                         )
                     }
                     guard let final, let json = Self.finalJSON(final)
-                    else { throw AIProviderError.badResponse("\(config.name) produced no JSON object") }
+                    else {
+                        throw AIProviderError.badResponse(
+                            "\(config.name) produced no JSON object (empty or truncated answer; try a larger max_tokens)"
+                        )
+                    }
 
                     continuation.yield(.usage(usage))
+                    log.debug("response complete", meta.merging([
+                        "duration_ms": String(Int(Date().timeIntervalSince(started) * 1_000)),
+                        "json_bytes": String(json.count)
+                    ]) { $1 })
                     continuation.yield(.done(json: json, model: config.model))
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish(throwing: CancellationError())
                 } catch let error as AIProviderError {
+                    log.error("provider error", meta.merging(["error": error.localizedDescription]) { $1 })
                     continuation.finish(throwing: error)
                 } catch {
-                    continuation.finish(throwing: AIProviderError.request(Self.describe(error)))
+                    // HTTP status, URLError, timeouts… → typed AIProviderError (unauthorized, rateLimited, …)
+                    let classified = AIProviderError.classify(error)
+                    log.error("request failed", meta.merging([
+                        "error": classified.localizedDescription, "retryable": String(classified.isRetryable)
+                    ]) { $1 })
+                    continuation.finish(throwing: classified)
                 }
             }
             continuation.onTermination = { _ in task.cancel() }

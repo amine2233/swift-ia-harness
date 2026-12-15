@@ -19,8 +19,22 @@ public protocol DraftEngine: Sendable {
 public struct RemoteDraftEngine: DraftEngine {
     let client: GenerationClient
 
-    public init(baseURL: URL, session: URLSession = .shared) {
-        self.client = GenerationClient(baseURL: baseURL, session: session)
+    public init(baseURL: URL, session: URLSession = .shared, logger: any AILogger = NoopAILogger()) {
+        self.client = GenerationClient(baseURL: baseURL, session: session, logger: logger)
+    }
+
+    /// Validates a user-typed server URL: http(s) with a host.
+    public static func serverURL(_ text: String) -> Result<URL, ErrorDTO> {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty
+        else {
+            return .failure(ErrorDTO(
+                code: "SERVER_UNREACHABLE", message: "'\(trimmed)' is not a valid server URL",
+                suggestion: "Use http://host:port, e.g. http://127.0.0.1:8080."
+            ))
+        }
+        return .success(url)
     }
 
     public func draft(_ request: DraftTicketRequest) -> AsyncThrowingStream<TicketFrame, any Error> {
@@ -38,31 +52,35 @@ public struct LocalDraftEngine: DraftEngine {
     }
 
     /// Apple Foundation Models (iOS 26+ with Apple Intelligence).
-    public static func appleOnDevice() -> LocalDraftEngine {
+    public static func appleOnDevice(logger: any AILogger = NoopAILogger()) -> LocalDraftEngine {
         // swiftlint:disable:next force_try
         let config = try! AIConfig(providers: [
             AIProviderConfig(id: "apple", kind: .apple, name: "Apple on-device", model: "system")
         ])
-        return LocalDraftEngine(
-            generator: StructuredGenerator(config: StaticAIConfigSource(config), registry: .standard())
-        )
+        return LocalDraftEngine(generator: StructuredGenerator(
+            config: StaticAIConfigSource(config), registry: .standard(logger: logger), logger: logger
+        ))
     }
 
     /// Calls the vendor directly with the token saved in Settings › Providers (bring your own key).
     /// Settings are read on every draft, so a new token or default applies immediately.
-    public static func direct(settings: ProviderSettings) -> LocalDraftEngine {
-        LocalDraftEngine(generator: StructuredGenerator(config: settings.configSource, registry: .standard()))
+    public static func direct(settings: ProviderSettings, logger: any AILogger = NoopAILogger()) -> LocalDraftEngine {
+        LocalDraftEngine(generator: StructuredGenerator(
+            config: settings.configSource, registry: .standard(logger: logger), logger: logger
+        ))
     }
 
     /// A scripted model, for previews, tests and the simulator without Apple Intelligence.
-    public static func demo() -> LocalDraftEngine {
+    public static func demo(logger: any AILogger = NoopAILogger()) -> LocalDraftEngine {
         var registry = AIProviderRegistry()
         registry.register(.fake) { config in
             FakeProvider(config: config, respond: DraftTicketTask.demoAnswer(for:), chunkSize: 6, delay: .milliseconds(20))
         }
         // swiftlint:disable:next force_try
         let config = try! AIConfig(providers: [AIProviderConfig(id: "demo", kind: .fake, name: "Demo", model: "demo")])
-        return LocalDraftEngine(generator: StructuredGenerator(config: StaticAIConfigSource(config), registry: registry))
+        return LocalDraftEngine(generator: StructuredGenerator(
+            config: StaticAIConfigSource(config), registry: registry, logger: logger
+        ))
     }
 
     public func draft(_ request: DraftTicketRequest) -> AsyncThrowingStream<TicketFrame, any Error> {
@@ -78,5 +96,19 @@ public struct LocalDraftEngine: DraftEngine {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+}
+
+/// An engine that can only fail: used while the configuration (e.g. the server URL) is invalid,
+/// so the draft screen shows the problem and its fix instead of a generic error.
+public struct InvalidEngine: DraftEngine {
+    public let error: ErrorDTO
+
+    public init(error: ErrorDTO) {
+        self.error = error
+    }
+
+    public func draft(_ request: DraftTicketRequest) -> AsyncThrowingStream<TicketFrame, any Error> {
+        AsyncThrowingStream { $0.finish(throwing: error) }
     }
 }

@@ -12,11 +12,18 @@ public struct ClaudeCodeProvider: AIProvider {
     public let config: AIProviderConfig
     let executable: String
     let timeout: TimeInterval
+    private let log: ScopedAILogger
 
-    public init(config: AIProviderConfig, executable: String, timeout: TimeInterval = 180) {
+    public init(
+        config: AIProviderConfig,
+        executable: String,
+        timeout: TimeInterval = 180,
+        logger: any AILogger = NoopAILogger()
+    ) {
         self.config = config
         self.executable = executable
         self.timeout = timeout
+        self.log = logger.scoped(AILogSource.claudeCode)
     }
 
     public func stream(_ request: CompletionRequest) -> AsyncThrowingStream<CompletionEvent, any Error> {
@@ -32,6 +39,8 @@ public struct ClaudeCodeProvider: AIProvider {
                     ]
                     var typed = ""
                     var finished = false
+                    let started = Date()
+                    log.debug("spawning claude", ["executable": executable, "model": config.model, "timeout_s": String(Int(timeout))])
                     for try await line in Subprocess.lines(
                         executable,
                         arguments: arguments,
@@ -55,13 +64,39 @@ public struct ClaudeCodeProvider: AIProvider {
                     }
                     guard finished else { throw AIProviderError.badResponse("claude ended without a result") }
 
+                    log.debug("claude finished", ["duration_ms": String(Int(Date().timeIntervalSince(started) * 1_000))])
+
                     continuation.finish()
                 } catch {
+                    if !(error is CancellationError) {
+                        log.error("claude failed", ["executable": executable, "error": String(describing: error)])
+                    }
                     continuation.finish(throwing: error)
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// Maps a failed `claude` run (exit status + stderr) onto a typed error.
+    static func classifyExit(status: Int32, stderr: String, executable: String) -> AIProviderError {
+        let text = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowered = text.lowercased()
+        let detail = text.isEmpty ? "'\(executable)' exited with \(status)" : text
+        if ["not logged in", "login", "authenticat", "unauthorized", "invalid api key", "oauth"].contains(where: lowered.contains) {
+            return .unauthorized("\(detail) — run `claude` once to sign in")
+        }
+        if ["rate limit", "usage limit", "quota", "429"].contains(where: lowered.contains) {
+            return .rateLimited(retryAfter: nil, detail)
+        }
+        if ["overloaded", "529", "503", "temporarily"].contains(where: lowered.contains) { return .unavailable(detail) }
+        if lowered.contains("model") && (lowered.contains("not found") || lowered.contains("invalid")) {
+            return .modelNotFound(detail)
+        }
+        if ["network", "enotfound", "econnrefused", "etimedout", "connection"].contains(where: lowered.contains) {
+            return .network(detail)
+        }
+        return .request("'\(executable)' exited with \(status): \(detail)")
     }
 
     /// Text or tool-input fragments from `--include-partial-messages` events.
@@ -88,7 +123,7 @@ public struct ClaudeCodeProvider: AIProvider {
 
     private static func finalOutput(_ object: [String: Any]) throws -> (Data, CompletionUsage) {
         if object["is_error"] as? Bool == true {
-            throw AIProviderError.request(object["result"] as? String ?? "claude reported an error")
+            throw classifyExit(status: 1, stderr: object["result"] as? String ?? "claude reported an error", executable: "claude")
         }
         let structured = object["structured_output"]
         let json: Data
@@ -143,9 +178,9 @@ enum Subprocess {
             do {
                 try process.run()
             } catch {
-                continuation
-                    .finish(throwing: AIProviderError
-                        .unavailable("cannot start '\(executable)': \(error.localizedDescription)"))
+                continuation.finish(throwing: AIProviderError.notConfigured(
+                    "cannot start '\(executable)': \(error.localizedDescription) — install Claude Code or set the provider's `executable` option"
+                ))
                 return
             }
             let errors = Task.detached { stderr.fileHandleForReading.readDataToEndOfFile() }
@@ -173,16 +208,12 @@ enum Subprocess {
                 handle.process.waitUntilExit()
                 watchdog.cancel()
                 if handle.timedOut.withLock({ $0 }) {
-                    continuation
-                        .finish(throwing: AIProviderError
-                            .unavailable("'\(executable)' timed out after \(Int(timeout))s"))
+                    continuation.finish(throwing: AIProviderError.timeout("'\(executable)' timed out after \(Int(timeout))s"))
                 } else if handle.process.terminationStatus != 0 {
                     let message = await String(decoding: errors.value.prefix(500), as: UTF8.self)
-                    continuation
-                        .finish(throwing: AIProviderError
-                            .request(
-                                "'\(executable)' exited with \(handle.process.terminationStatus): \(message)"
-                            ))
+                    continuation.finish(throwing: ClaudeCodeProvider.classifyExit(
+                        status: handle.process.terminationStatus, stderr: message, executable: executable
+                    ))
                 } else {
                     continuation.finish()
                 }
