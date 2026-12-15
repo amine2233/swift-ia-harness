@@ -8,17 +8,17 @@ import os
 /// The harness never logs secrets or prompt content, so messages are marked public;
 /// mark them `.private` if your own code logs personal data through the same logger.
 public struct OSLogHandler: LogHandler {
-    public var logLevel: Logger.Level
-    public var metadata: Logger.Metadata = [:]
-    public var metadataProvider: Logger.MetadataProvider?
+    public var logLevel: Logging.Logger.Level
+    public var metadata: Logging.Logger.Metadata = [:]
+    public var metadataProvider: Logging.Logger.MetadataProvider?
     private let logger: os.Logger
 
-    public init(subsystem: String, label: String, level: Logger.Level = .info) {
+    public init(subsystem: String, label: String, level: Logging.Logger.Level = .info) {
         self.logger = os.Logger(subsystem: subsystem, category: label)
         self.logLevel = level
     }
 
-    public subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+    public subscript(metadataKey key: String) -> Logging.Logger.Metadata.Value? {
         get { metadata[key] }
         set { metadata[key] = newValue }
     }

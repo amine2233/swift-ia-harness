@@ -27,8 +27,12 @@ description = "Format the code using SwiftFormat"
 run = "assay format ."
 
 [tasks.test]
-description = "Run the package tests and every example's tests (macOS and Linux)."
-depends = ["test-core", "test-examples"]
+description = "Run the package tests and every example's tests (macOS and Linux), one after the other."
+run = [
+    "swift --version",
+    { task = "test-core" },
+    { task = "test-examples" },
+]
 
 [tasks.test-core]
 description = "Run the package tests."
@@ -39,11 +43,20 @@ description = "Run the tests of the examples (HarnessLogging, TicketDraftKit, Va
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
+# run every example even when one fails, so one CI run reports all the failures
+failed=()
 for dir in Examples/HarnessLogging Examples/TicketDraftKit Examples/VaporBackend Examples/iOSApp/TicketDrafterFeature; do
     echo "::group::swift test ($dir)"
-    (cd "$dir" && swift test)
+    if ! (cd "$dir" && swift test); then
+        failed+=("$dir")
+        echo "::error::swift test failed in $dir"
+    fi
     echo "::endgroup::"
 done
+if (( ${#failed[@]} )); then
+    echo "failed: ${failed[*]}" >&2
+    exit 1
+fi
 '''
 
 [tasks.serve-example]
