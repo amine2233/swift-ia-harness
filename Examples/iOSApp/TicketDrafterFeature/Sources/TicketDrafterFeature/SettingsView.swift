@@ -98,6 +98,10 @@ struct ProviderDetailView: View {
                     set: { entry.baseURL = $0.isEmpty ? nil : $0 }
                 ))
                 .plainTextInput(url: true)
+                TextField("Timeout in seconds (optional)", value: $entry.timeoutSeconds, format: .number)
+#if os(iOS)
+                    .keyboardType(.numberPad)
+#endif
             }
 
             if entry.needsToken || !token.isEmpty || settings.hasToken(entry.id) {

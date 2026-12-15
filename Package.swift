@@ -5,10 +5,20 @@ let package = Package(
     name: "swift-ia-harness",
     platforms: [.macOS(.v15), .iOS(.v17), .visionOS(.v1)],
     products: [
-        /// Provider protocol, structured tasks, streaming partial JSON, registry, config, pricing. Foundation only.
+        /// Provider protocol and modules, structured tasks, streaming partial JSON, registry, config, pricing,
+        /// errors, logging protocol. Foundation only.
         .library(name: "AIHarness", targets: ["AIHarness"]),
-        /// Vendors: Apple on-device, Anthropic, OpenAI-compatible, Gemini, Ollama (AnyLanguageModel) + Claude Code CLI.
+        /// Every provider module below in one import, plus `AIProviderRegistry.standard()`.
         .library(name: "AIHarnessProviders", targets: ["AIHarnessProviders"]),
+        /// Apple on-device, Anthropic, Gemini, Ollama, OpenAI-compatible (LM Studio, vLLM…), Hugging Face,
+        /// OpenRouter, LiteLLM — through AnyLanguageModel.
+        .library(name: "AIHarnessAnyLanguageModel", targets: ["AIHarnessAnyLanguageModel"]),
+        /// The Claude Code CLI (macOS/Linux). Core only.
+        .library(name: "AIHarnessClaudeCode", targets: ["AIHarnessClaudeCode"]),
+        /// The Codex CLI (macOS/Linux). Core only.
+        .library(name: "AIHarnessCodex", targets: ["AIHarnessCodex"]),
+        /// The Antigravity CLI, Gemini models (macOS/Linux). Core only.
+        .library(name: "AIHarnessAntigravity", targets: ["AIHarnessAntigravity"]),
         /// SSE frames shared by a server and its clients.
         .library(name: "AIHarnessWire", targets: ["AIHarnessWire"]),
         /// URLSession client that consumes those frames (iOS/macOS apps, CLIs).
@@ -26,11 +36,22 @@ let package = Package(
     ],
     targets: [
         .target(name: "AIHarness"),
+        .target(name: "AIHarnessCLISupport", dependencies: ["AIHarness"]),
         .target(
-            name: "AIHarnessProviders",
+            name: "AIHarnessAnyLanguageModel",
             dependencies: [
                 "AIHarness",
                 .product(name: "AnyLanguageModel", package: "AnyLanguageModel"),
+                .product(name: "AsyncHTTPClient", package: "async-http-client")
+            ]
+        ),
+        .target(name: "AIHarnessClaudeCode", dependencies: ["AIHarness", "AIHarnessCLISupport"]),
+        .target(name: "AIHarnessCodex", dependencies: ["AIHarness", "AIHarnessCLISupport"]),
+        .target(name: "AIHarnessAntigravity", dependencies: ["AIHarness", "AIHarnessCLISupport"]),
+        .target(
+            name: "AIHarnessProviders",
+            dependencies: [
+                "AIHarness", "AIHarnessAnyLanguageModel", "AIHarnessClaudeCode", "AIHarnessCodex", "AIHarnessAntigravity",
                 .product(name: "AsyncHTTPClient", package: "async-http-client")
             ]
         ),
@@ -38,7 +59,13 @@ let package = Package(
         .target(name: "AIHarnessClient", dependencies: ["AIHarness", "AIHarnessWire"]),
         .testTarget(name: "AIHarnessTests", dependencies: ["AIHarness"]),
         .testTarget(name: "AIHarnessWireTests", dependencies: ["AIHarnessWire"]),
-        .testTarget(name: "AIHarnessProvidersTests", dependencies: ["AIHarnessProviders"])
+        .testTarget(
+            name: "AIHarnessProvidersTests",
+            dependencies: [
+                "AIHarnessProviders", "AIHarnessAnyLanguageModel", "AIHarnessClaudeCode", "AIHarnessCodex",
+                "AIHarnessAntigravity"
+            ]
+        )
     ],
     swiftLanguageModes: [.v6]
 )

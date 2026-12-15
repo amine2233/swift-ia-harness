@@ -110,7 +110,9 @@ struct SwiftConfigurationAISource: AIConfigSource {
                 apiKeyEnv: scope.string(forKey: "api_key_env"),
                 maxTokens: scope.int(forKey: "max_tokens"),
                 pricing: pricing(scope.scoped(to: "pricing")),
-                options: options
+                options: options,
+                timeoutSeconds: scope.double(forKey: "timeout"),
+                firstTokenTimeoutSeconds: scope.double(forKey: "first_token_timeout")
             ))
         }
         return try AIConfig(providers: providers, defaultProviderId: ai.string(forKey: "default_provider"))

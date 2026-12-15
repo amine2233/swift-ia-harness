@@ -226,4 +226,27 @@ struct ErrorHandlingTests {
         #expect(try !config("http://gpu-box.local:8080/v1").requiresAPIKey)
         #expect(try AIProviderConfig(id: "a", kind: .anthropic, name: "a", model: "m", baseURL: "http://localhost:1").requiresAPIKey)
     }
+
+    @Test
+    func providersCanExtendTheDeadlines() async throws {
+        let slow = ScriptedProvider([.hang])
+        let config = try AIConfig(providers: [AIProviderConfig(
+            id: "main", kind: .fake, name: "Slow local model", model: "m", firstTokenTimeoutSeconds: 0.05
+        )])
+        var registry = AIProviderRegistry()
+        registry.register(.fake) { _ in slow }
+        // the generator's policy allows 60s, the provider's config only 50ms
+        let generator = StructuredGenerator(
+            config: StaticAIConfigSource(config), registry: registry,
+            policy: GenerationPolicy(timeout: .seconds(60), firstTokenTimeout: .seconds(60), maxAttempts: 1)
+        )
+        let started = ContinuousClock.now
+        await #expect(throws: GenerationError.self) { _ = try await generator.generate(SentimentTask(sentence: "x")) }
+        #expect(ContinuousClock.now - started < .seconds(5))
+        let decoded = try JSONDecoder().decode(AIProviderConfig.self, from: Data(
+            #"{"id":"bonsai","kind":"openai","model":"m","timeout":900,"first_token_timeout":600}"#.utf8
+        ))
+        #expect(decoded.timeoutSeconds == 900)
+        #expect(GenerationPolicy.default.applying(decoded).firstTokenTimeout == .seconds(600))
+    }
 }

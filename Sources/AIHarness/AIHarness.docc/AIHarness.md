@@ -20,7 +20,8 @@ for try await event in generator.stream(SentimentTask(text: "I love it")) {
 }
 ```
 
-Vendors live in `AIHarnessProviders`; the streaming wire format in `AIHarnessWire`; a URLSession client in
+Vendors live in provider modules (`AIHarnessAnyLanguageModel`, `AIHarnessClaudeCode`, `AIHarnessCodex`,
+`AIHarnessAntigravity`, or all of them via `AIHarnessProviders`); the streaming wire format in `AIHarnessWire`; a URLSession client in
 `AIHarnessClient`.
 
 ## Topics
@@ -65,8 +66,12 @@ Vendors live in `AIHarnessProviders`; the streaming wire format in `AIHarnessWir
 - ``PrintAILogger``
 - ``RecordingAILogger``
 
-### Writing a provider
+### Providers and modules
 
+- <doc:ProviderModules>
+- ``AIProviderModule``
+- ``AIProviderDescriptor``
+- ``AIProviderContext``
 - ``AIProvider``
 - ``AIProviderRegistry``
 - ``CompletionRequest``

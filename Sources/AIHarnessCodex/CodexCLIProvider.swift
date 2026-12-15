@@ -1,5 +1,6 @@
 #if os(macOS) || os(Linux)
 import AIHarness
+import AIHarnessCLISupport
 import Foundation
 
 /// The OpenAI Codex CLI in non-interactive mode (`codex exec`): uses the machine's Codex
@@ -45,7 +46,7 @@ public struct CodexCLIProvider: AIProvider {
                         "--output-schema", schemaFile.path
                     ]
                     if config.model != "default" { arguments += ["-m", config.model] }
-                    arguments.append(Self.prompt(request))
+                    arguments.append(CLIPrompt.combined(request))
 
                     let started = Date()
                     log.debug("spawning codex", ["executable": executable, "model": config.model, "timeout_s": String(Int(timeout))])
@@ -101,17 +102,6 @@ public struct CodexCLIProvider: AIProvider {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
-    }
-
-    /// Codex has no system-prompt flag: the instructions lead the prompt.
-    static func prompt(_ request: CompletionRequest) -> String {
-        """
-        \(request.system)
-
-        Do not run commands or read files: answer directly with the JSON object.
-
-        \(request.prompt)
-        """
     }
 
     /// OpenAI structured outputs are strict: every object lists all its properties in `required`

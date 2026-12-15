@@ -16,13 +16,18 @@ types, validate the result, and know what it cost. Works on a server (Linux/macO
                    ▼
         StructuredGenerator              resolve provider → build prompt → stream → validate → price
                    ▼
-   AIProvider (registry by kind)         Apple on-device · Anthropic · OpenAI-compatible · Gemini · Ollama · Claude Code · Fake
+   AIProviderRegistry ← modules          AnyLanguageModel (Apple, Anthropic, Gemini, Ollama, OpenAI-compatible, HF,
+                                         OpenRouter, LiteLLM) · Claude Code CLI · Codex CLI · Antigravity CLI · yours
 ```
 
 | Product | Depends on | What |
 | --- | --- | --- |
-| `AIHarness` | Foundation | `StructuredTask`, `StructuredGenerator`, `AIProvider`, `AIProviderRegistry`, `AIConfig` (+ file/env/`.env` sources), pricing, `GenerationError`/`GenerationPolicy` (typed errors, retries, deadlines), `AILogger` (logging protocol), `JSONCompleter` (partial JSON), `JSONExtractor`, `FakeProvider`, `PromptKit` |
-| `AIHarnessProviders` | [AnyLanguageModel](https://github.com/mattt/AnyLanguageModel) | `AIProviderRegistry.standard()`; any JSON Schema becomes a `GenerationSchema` (guided generation, no `@Generable` type needed), plain-text fallback otherwise; Claude Code CLI (macOS/Linux) |
+| `AIHarness` | Foundation | `StructuredTask`, `StructuredGenerator`, `AIProvider`, `AIProviderModule`/`AIProviderDescriptor`, `AIProviderRegistry`, `AIConfig` (+ file/env/`.env` sources), pricing, `GenerationError`/`GenerationPolicy` (typed errors, retries, deadlines), `AILogger` (logging protocol), `JSONCompleter` (partial JSON), `JSONExtractor`, `FakeProvider`, `PromptKit` |
+| `AIHarnessAnyLanguageModel` | [AnyLanguageModel](https://github.com/mattt/AnyLanguageModel), AsyncHTTPClient | `AnyLanguageModelModule`: `apple`, `anthropic`, `gemini`, `ollama`, `openai` (+ any compatible server: LM Studio, llama.cpp, vLLM, Groq, DeepSeek…; keyless on localhost/LAN), `huggingface`, `openrouter`, `litellm`. JSON Schema → guided generation, plain-text fallback |
+| `AIHarnessClaudeCode` | core only | `ClaudeCodeModule`: `claude_code` (`claude -p`, macOS/Linux) |
+| `AIHarnessCodex` | core only | `CodexModule`: `codex_cli` (`codex exec`, macOS/Linux) |
+| `AIHarnessAntigravity` | core only | `AntigravityModule`: `antigravity` (Gemini via `agy --print`, macOS/Linux) |
+| `AIHarnessProviders` | all of the above | re-exports them + `AIProviderRegistry.standard()` |
 | `AIHarnessWire` | `AIHarness` | `GenerationFrame` SSE contract (`stage`/`text`/`partial`/`usage`/`result`/`error`) + SSE codec |
 | `AIHarnessClient` | `AIHarnessWire` | `GenerationClient`: URLSession client that streams those frames (iOS/macOS; buffered on Linux) |
 
@@ -86,6 +91,34 @@ for try await event in generator.stream(SentimentTask(text: "I love it")) {
 // or: let done = try await generator.generate(SentimentTask(text: "…"))
 ```
 
+## Providers are modules
+
+Each provider family is its own product and an `AIProviderModule` (its kinds are described by
+`AIProviderDescriptor`s: transport, whether a key is needed — and whether it becomes optional on a local
+network —, free or not, default base URL). Compose what you need, or take everything:
+
+```swift
+let all = AIProviderRegistry.standard(logger: logger)                               // AIHarnessProviders
+let cliOnly = AIProviderRegistry(modules: [ClaudeCodeModule(), CodexModule()])      // no AnyLanguageModel
+let custom = AIProviderRegistry(modules: [AnyLanguageModelModule(), MyGatewayModule()], logger: logger)
+```
+
+| Kind | Example config | Tested here |
+| --- | --- | --- |
+| `openai` (cloud) | `model: gpt-5.4-mini`, `api_key_env: OPENAI_API_KEY` | error paths (no credits → `AI_QUOTA_EXCEEDED`, bad key, bad model) |
+| `openai` (compatible) | `base_url: https://api.deepseek.com/v1`, `model: deepseek-flash` | ✅ JSON + streaming |
+| `openai` (local, no key) | `base_url: http://localhost:1234/v1` (LM Studio), `timeout: 1500`, `first_token_timeout: 900` | ✅ (LM Studio-compatible server; Bonsai 2.5 in LM Studio) |
+| `litellm` | `model: <proxy model name>`, key = LiteLLM virtual/master key (optional on localhost) | ✅ real proxy in front of DeepSeek |
+| `claude_code` | `model: sonnet` | ✅ (cost reported by the CLI) |
+| `codex_cli` | `model: default` | ✅ (no live preview: `codex exec` returns whole messages) |
+| `antigravity` | `model: gemini-4-neon-low` (`agy models`) | ✅ |
+| `anthropic`, `gemini`, `huggingface`, `openrouter` | `api_key_env: …` | missing-key path only (no keys on the test machine) |
+| `ollama` | `model: llama3.2` | refused-connection path (fails in ~1 s) |
+
+Timeouts are parameters: per provider (`timeout`, `first_token_timeout`, seconds) and as generator defaults
+(`GenerationPolicy`; the Vapor example reads `AI_TIMEOUT`, `AI_FIRST_TOKEN_TIMEOUT`, `AI_MAX_ATTEMPTS`,
+`AI_MAX_PROMPT_CHARS`, `0` = no limit). CLI providers use the provider `timeout` for their process too.
+
 ## Error handling
 
 Every failure ends as a `GenerationError` with a stable `code`, `isRetryable`, `retryAfter` and a
@@ -96,7 +129,8 @@ Every failure ends as a `GenerationError` with a stable `code`, `isRetryable`, `
 | `AI_INVALID_INPUT` | empty/oversized input, rejected by the task | 422 |
 | `AI_NOT_CONFIGURED` / `AI_PROVIDER_NOT_FOUND` / `AI_CONFIG_INVALID` | setup problems | 503 / 404 / 500 |
 | `AI_UNAUTHORIZED` | missing/invalid key (checked before calling when the kind needs one) | 502 |
-| `AI_RATE_LIMITED` | 429/quota, with `retry_after` | 429 + `Retry-After` |
+| `AI_RATE_LIMITED` | 429 throttling, with `retry_after` | 429 + `Retry-After` |
+| `AI_QUOTA_EXCEEDED` | no credits / billing (402, `insufficient_quota`): never retried | 502 |
 | `AI_MODEL_NOT_FOUND` / `AI_INVALID_REQUEST` | unknown/retired model, request refused by the vendor | 502 |
 | `AI_TIMEOUT` / `AI_NETWORK` | no first token / no answer in time, vendor unreachable | 504 / 502 |
 | `AI_BAD_OUTPUT` / `AI_PROVIDER` | answer failed validation, other vendor failure | 502 |
@@ -227,7 +261,7 @@ value can come from the environment and secrets never touch the file:
 A file is optional: `AI_CONFIG=/nonexistent.yaml AI_PROVIDER_IDS=box AI_PROVIDERS_BOX_KIND=ollama AI_PROVIDERS_BOX_MODEL=qwen3`
 is a complete setup. Copy the file into your own server to reuse it — the core package stays free of the dependency.
 
-Env: `HOST`, `PORT`, `AI_CONFIG`, `DOTENV_PATH`, `AI_DEFAULT`, `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`,
+Env: `HOST`, `PORT`, `AI_CONFIG`, `DOTENV_PATH`, `AI_TIMEOUT`, `AI_FIRST_TOKEN_TIMEOUT`, `AI_MAX_ATTEMPTS`, `AI_DEFAULT`, `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`,
 `OPENAI_API_KEY`/`OPENAI_MODEL`/`OPENAI_BASE_URL`, `OLLAMA_MODEL`, `CLAUDE_CODE=1`, `AI_PROVIDERS_DISABLED=ollama,claude_code`.
 
 ### iOS app

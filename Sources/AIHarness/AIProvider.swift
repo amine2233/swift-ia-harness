@@ -21,30 +21,139 @@ extension AIProvider {
     }
 }
 
-/// Maps a provider kind to an implementation; filled by the composition root.
+/// What a provider kind is, independently of any configured instance: used to validate
+/// configs, decide whether a key is needed, price calls and list choices in a UI.
+public struct AIProviderDescriptor: Sendable, Equatable {
+    /// How the kind talks to its model.
+    public enum Transport: String, Sendable, Equatable {
+        /// An HTTP API (cloud or local server).
+        case http
+        /// A command-line tool spawned per call (macOS/Linux).
+        case cli
+        /// A model running in-process on the device.
+        case onDevice
+        /// Scripted (tests, demos).
+        case scripted
+    }
+
+    public let kind: AIProviderKind
+    public var displayName: String
+    public var transport: Transport
+    /// Calls fail fast with `AI_UNAUTHORIZED` when no key is configured.
+    public var requiresAPIKey: Bool
+    /// …except when `base_url` points at localhost or a private network (LM Studio, LiteLLM, vLLM…).
+    public var keyOptionalOnLocalNetwork: Bool
+    /// No bill per call: priced at 0 unless the config sets `pricing`.
+    public var isFree: Bool
+    /// Used when the config has no `base_url`.
+    public var defaultBaseURL: String?
+
+    public init(
+        kind: AIProviderKind,
+        displayName: String,
+        transport: Transport,
+        requiresAPIKey: Bool = false,
+        keyOptionalOnLocalNetwork: Bool = false,
+        isFree: Bool = false,
+        defaultBaseURL: String? = nil
+    ) {
+        self.kind = kind
+        self.displayName = displayName
+        self.transport = transport
+        self.requiresAPIKey = requiresAPIKey
+        self.keyOptionalOnLocalNetwork = keyOptionalOnLocalNetwork
+        self.isFree = isFree
+        self.defaultBaseURL = defaultBaseURL
+    }
+
+    /// Whether `config` needs a key under this descriptor.
+    public func requiresAPIKey(for config: AIProviderConfig) -> Bool {
+        guard requiresAPIKey else { return false }
+        guard keyOptionalOnLocalNetwork, let baseURL = config.baseURL ?? defaultBaseURL,
+              let host = URL(string: baseURL)?.host?.lowercased() else { return true }
+
+        return !AIProviderConfig.isLocal(host: host)
+    }
+}
+
+/// What every provider gets when it is created.
+public struct AIProviderContext: Sendable {
+    public let logger: any AILogger
+
+    public init(logger: any AILogger = NoopAILogger()) {
+        self.logger = logger
+    }
+}
+
+/// A pluggable family of providers: the kinds it serves and how to build them.
 ///
-/// A kind in `disabled` never registers: modules call `register`
-/// unconditionally and a disabled provider is simply absent.
+/// Ship one module per dependency footprint (`AnyLanguageModelModule`, `ClaudeCodeModule`,
+/// `CodexModule`, `AntigravityModule`…) and compose the ones an app wants:
+///
+/// ```swift
+/// let registry = AIProviderRegistry(modules: [AnyLanguageModelModule(), CodexModule()], logger: logger)
+/// ```
+public protocol AIProviderModule: Sendable {
+    /// The kinds this module implements (empty on platforms it does not support).
+    var descriptors: [AIProviderDescriptor] { get }
+    /// Builds a provider for one of `descriptors`' kinds.
+    func makeProvider(for config: AIProviderConfig, context: AIProviderContext) throws -> any AIProvider
+}
+
+/// Maps a provider kind to an implementation; filled by the composition root from modules
+/// (`AIProviderRegistry(modules:)`) and/or ad-hoc closures (`register(_:_:)`).
+///
+/// A kind in `disabled` never registers: modules are installed unconditionally and a disabled
+/// provider is simply absent.
 public struct AIProviderRegistry: Sendable {
-    public typealias Factory = @Sendable (AIProviderConfig) -> any AIProvider
+    public typealias Factory = @Sendable (AIProviderConfig) throws -> any AIProvider
     private var factories: [AIProviderKind: Factory] = [:]
+    private var descriptorsByKind: [AIProviderKind: AIProviderDescriptor] = [:]
     private let disabled: Set<AIProviderKind>
+    private let context: AIProviderContext
 
-    public init(disabled: Set<AIProviderKind> = []) {
+    public init(disabled: Set<AIProviderKind> = [], logger: any AILogger = NoopAILogger()) {
         self.disabled = disabled
+        self.context = AIProviderContext(logger: logger)
     }
 
-    public mutating func register(_ kind: AIProviderKind, _ factory: @escaping Factory) {
-        guard !disabled.contains(kind) else { return }
-
-        factories[kind] = factory
+    /// A registry made of `modules` (later modules win when two serve the same kind).
+    public init(modules: [any AIProviderModule], disabled: Set<AIProviderKind> = [], logger: any AILogger = NoopAILogger()) {
+        self.init(disabled: disabled, logger: logger)
+        for module in modules {
+            install(module)
+        }
     }
 
-    /// A copy with `other`'s factories added (they win on conflicts).
+    /// Adds every kind `module` serves.
+    public mutating func install(_ module: any AIProviderModule) {
+        let context = context
+        for descriptor in module.descriptors {
+            register(descriptor) { config in try module.makeProvider(for: config, context: context) }
+        }
+    }
+
+    /// Registers one kind with its descriptor.
+    public mutating func register(_ descriptor: AIProviderDescriptor, _ factory: @escaping Factory) {
+        guard !disabled.contains(descriptor.kind) else { return }
+
+        factories[descriptor.kind] = factory
+        descriptorsByKind[descriptor.kind] = descriptor
+    }
+
+    /// Registers a kind ad hoc (descriptor from the built-in table, or a minimal HTTP one).
+    public mutating func register(_ kind: AIProviderKind, _ factory: @escaping @Sendable (AIProviderConfig) -> any AIProvider) {
+        register(AIProviderDescriptor.builtIn(kind) ?? AIProviderDescriptor(kind: kind, displayName: kind.rawValue, transport: .http)) {
+            factory($0)
+        }
+    }
+
+    /// A copy with `other`'s kinds added (they win on conflicts).
     public func merging(_ other: AIProviderRegistry) -> AIProviderRegistry {
         var copy = self
         for (kind, factory) in other.factories where !disabled.contains(kind) {
             copy.factories[kind] = factory
+            copy.descriptorsByKind[kind] = other.descriptorsByKind[kind]
         }
         return copy
     }
@@ -54,14 +163,62 @@ public struct AIProviderRegistry: Sendable {
             throw AIProviderError.notConfigured(
                 disabled.contains(config.kind)
                     ? "provider kind '\(config.kind.rawValue)' is disabled"
-                    : "no implementation for kind '\(config.kind.rawValue)'"
+                    : "no implementation for kind '\(config.kind.rawValue)' (is its module installed?)"
             )
         }
 
-        return factory(config)
+        return try factory(config)
     }
 
     public var kinds: [AIProviderKind] {
         factories.keys.sorted { $0.rawValue < $1.rawValue }
     }
+
+    /// Every installed kind, for pickers and validation.
+    public var descriptors: [AIProviderDescriptor] {
+        kinds.compactMap { descriptorsByKind[$0] }
+    }
+
+    public func descriptor(for kind: AIProviderKind) -> AIProviderDescriptor? {
+        descriptorsByKind[kind] ?? AIProviderDescriptor.builtIn(kind)
+    }
+
+    /// Whether `config` needs a key (descriptor-driven; unknown kinds: no).
+    public func requiresAPIKey(_ config: AIProviderConfig) -> Bool {
+        descriptor(for: config.kind)?.requiresAPIKey(for: config) ?? false
+    }
+
+    public func isFree(_ kind: AIProviderKind) -> Bool {
+        descriptor(for: kind)?.isFree ?? false
+    }
+}
+
+extension AIProviderDescriptor {
+    /// Descriptors of the kinds the harness knows by name, used when a kind is registered
+    /// without one and by `AIProviderConfig.requiresAPIKey` outside a registry.
+    public static func builtIn(_ kind: AIProviderKind) -> AIProviderDescriptor? {
+        builtInTable[kind]
+    }
+
+    static let builtInTable: [AIProviderKind: AIProviderDescriptor] = Dictionary(uniqueKeysWithValues: [
+        AIProviderDescriptor(kind: .apple, displayName: "Apple on-device", transport: .onDevice, isFree: true),
+        AIProviderDescriptor(kind: .anthropic, displayName: "Anthropic", transport: .http, requiresAPIKey: true,
+                             defaultBaseURL: "https://api.anthropic.com/v1"),
+        AIProviderDescriptor(kind: .openai, displayName: "OpenAI-compatible", transport: .http, requiresAPIKey: true,
+                             keyOptionalOnLocalNetwork: true, defaultBaseURL: "https://api.openai.com/v1"),
+        AIProviderDescriptor(kind: .gemini, displayName: "Gemini", transport: .http, requiresAPIKey: true,
+                             defaultBaseURL: "https://generativelanguage.googleapis.com/v1beta"),
+        AIProviderDescriptor(kind: .ollama, displayName: "Ollama", transport: .http, isFree: true,
+                             defaultBaseURL: "http://127.0.0.1:11434"),
+        AIProviderDescriptor(kind: .huggingface, displayName: "Hugging Face", transport: .http, requiresAPIKey: true,
+                             isFree: true, defaultBaseURL: "https://router.huggingface.co/v1"),
+        AIProviderDescriptor(kind: .openrouter, displayName: "OpenRouter", transport: .http, requiresAPIKey: true,
+                             defaultBaseURL: "https://openrouter.ai/api/v1"),
+        AIProviderDescriptor(kind: .litellm, displayName: "LiteLLM", transport: .http, requiresAPIKey: true,
+                             keyOptionalOnLocalNetwork: true, defaultBaseURL: "http://localhost:4000/v1"),
+        AIProviderDescriptor(kind: .claudeCode, displayName: "Claude Code", transport: .cli),
+        AIProviderDescriptor(kind: .codexCLI, displayName: "Codex CLI", transport: .cli),
+        AIProviderDescriptor(kind: .antigravity, displayName: "Antigravity (Gemini)", transport: .cli),
+        AIProviderDescriptor(kind: .fake, displayName: "Fake", transport: .scripted, isFree: true)
+    ].map { ($0.kind, $0) })
 }

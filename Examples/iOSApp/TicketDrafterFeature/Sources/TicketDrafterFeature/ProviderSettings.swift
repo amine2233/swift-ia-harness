@@ -9,13 +9,19 @@ public struct ProviderEntry: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var model: String
     public var baseURL: String?
+    /// Max seconds for a draft (nil = app default); raise it for slow local models.
+    public var timeoutSeconds: Double?
 
-    public init(id: String, kind: AIProviderKind, name: String, model: String, baseURL: String? = nil) {
+    public init(
+        id: String, kind: AIProviderKind, name: String, model: String, baseURL: String? = nil,
+        timeoutSeconds: Double? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.name = name
         self.model = model
         self.baseURL = baseURL
+        self.timeoutSeconds = timeoutSeconds
     }
 
     /// A token is required (false for local OpenAI-compatible servers).
@@ -129,7 +135,9 @@ public final class ProviderSettings {
         let configs = try providers.map { entry in
             try AIProviderConfig(
                 id: entry.id, kind: entry.kind, name: entry.name, model: entry.model, baseURL: entry.baseURL,
-                apiKey: try tokens.token(for: entry.id)
+                apiKey: try tokens.token(for: entry.id),
+                // one setting covers both: a slow model may also be slow to start
+                timeoutSeconds: entry.timeoutSeconds, firstTokenTimeoutSeconds: entry.timeoutSeconds
             )
         }
         let config = try AIConfig(providers: configs, defaultProviderId: defaultProviderId)

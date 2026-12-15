@@ -1,7 +1,11 @@
 import AIHarness
 import Foundation
 import Testing
-@testable import AIHarnessProviders
+@testable import AIHarnessAntigravity
+@testable import AIHarnessAnyLanguageModel
+@testable import AIHarnessClaudeCode
+@testable import AIHarnessCodex
+import AIHarnessProviders
 
 @Suite
 struct ProvidersTests {
@@ -89,4 +93,36 @@ struct ProvidersTests {
         }
     }
 #endif
+
+    @Test
+    func modulesComposeAndDescribeTheirKinds() throws {
+        let cliOnly = AIProviderRegistry(modules: [ClaudeCodeModule(), CodexModule()])
+#if os(macOS) || os(Linux)
+        #expect(cliOnly.kinds == [.claudeCode, .codexCLI])
+#endif
+        #expect(throws: AIProviderError.self) {
+            _ = try cliOnly.make(AIProviderConfig(id: "a", kind: .anthropic, name: "A", model: "m"))
+        }
+        let standard = AIProviderRegistry.standard()
+        let litellm = try #require(standard.descriptor(for: .litellm))
+        #expect(litellm.defaultBaseURL == "http://localhost:4000/v1")
+        #expect(!standard.requiresAPIKey(try AIProviderConfig(id: "l", kind: .litellm, name: "L", model: "m")))
+        #expect(standard.requiresAPIKey(try AIProviderConfig(
+            id: "l", kind: .litellm, name: "L", model: "m", baseURL: "https://litellm.example.com/v1"
+        )))
+        #expect(standard.descriptors.contains { $0.kind == .apple && $0.transport == .onDevice })
+
+        // a custom module: a kind of your own
+        struct EchoModule: AIProviderModule {
+            var descriptors: [AIProviderDescriptor] {
+                [AIProviderDescriptor(kind: "echo", displayName: "Echo", transport: .scripted, isFree: true)]
+            }
+            func makeProvider(for config: AIProviderConfig, context: AIProviderContext) throws -> any AIProvider {
+                FakeProvider(config: config, respond: { _ in #"{"ok":true}"# })
+            }
+        }
+        let custom = AIProviderRegistry(modules: [EchoModule()])
+        #expect(custom.isFree("echo"))
+        _ = try custom.make(AIProviderConfig(id: "e", kind: "echo", name: "E", model: "m"))
+    }
 }

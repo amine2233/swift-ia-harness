@@ -152,6 +152,14 @@ public struct GenerationPolicy: Sendable, Equatable {
 
     public static let `default` = GenerationPolicy()
 
+    /// This policy with a provider's own timeouts applied (`timeout`, `first_token_timeout` in its config).
+    public func applying(_ config: AIProviderConfig) -> GenerationPolicy {
+        var copy = self
+        if let seconds = config.timeoutSeconds { copy.timeout = .seconds(seconds) }
+        if let seconds = config.firstTokenTimeoutSeconds { copy.firstTokenTimeout = .seconds(seconds) }
+        return copy
+    }
+
     /// Delay before attempt `attempt + 1`.
     func delay(after attempt: Int, error: GenerationError) -> Duration {
         if let retryAfter = error.retryAfter { return min(.seconds(retryAfter), maxBackoff) }

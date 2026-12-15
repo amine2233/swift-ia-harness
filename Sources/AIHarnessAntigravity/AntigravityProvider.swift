@@ -1,5 +1,6 @@
 #if os(macOS) || os(Linux)
 import AIHarness
+import AIHarnessCLISupport
 import Foundation
 
 /// Google Antigravity's CLI (`agy`) in print mode: Gemini models through the machine's
@@ -45,7 +46,7 @@ public struct AntigravityProvider: AIProvider {
                         "--sandbox", "--disable-slash-commands"
                     ]
                     if config.model != "default" { arguments += ["--model", config.model] }
-                    arguments += ["--print", CodexCLIProvider.prompt(request)]
+                    arguments += ["--print", CLIPrompt.combined(request)]
 
                     let started = Date()
                     log.debug("spawning agy", ["executable": executable, "model": config.model, "timeout_s": String(Int(timeout))])

@@ -56,6 +56,23 @@ enum AISetup {
         return EnvironmentResolvedSource(config: config, dotEnv: dotEnv, environment: env)
     }
 
+    /// Defaults for every provider, from the environment (seconds; a provider's own `timeout` /
+    /// `first_token_timeout` in the config wins): `AI_TIMEOUT` (180), `AI_FIRST_TOKEN_TIMEOUT` (90),
+    /// `AI_MAX_ATTEMPTS` (2), `AI_MAX_PROMPT_CHARS` (200000). `0` disables a timeout.
+    static func policy(environment env: [String: String]) -> GenerationPolicy {
+        func seconds(_ key: String, _ fallback: Duration?) -> Duration? {
+            guard let raw = env[key], let value = Double(raw), value.isFinite, value >= 0 else { return fallback }
+            return value == 0 ? nil : .seconds(value)
+        }
+        let defaults = GenerationPolicy.default
+        return GenerationPolicy(
+            timeout: seconds("AI_TIMEOUT", defaults.timeout),
+            firstTokenTimeout: seconds("AI_FIRST_TOKEN_TIMEOUT", defaults.firstTokenTimeout),
+            maxAttempts: env["AI_MAX_ATTEMPTS"].flatMap(Int.init) ?? defaults.maxAttempts,
+            maxPromptCharacters: env["AI_MAX_PROMPT_CHARS"].flatMap(Int.init) ?? defaults.maxPromptCharacters
+        )
+    }
+
     /// The standard vendors + a `.fake` kind answering with a canned draft.
     static func registry(environment env: [String: String], logger: any AILogger = NoopAILogger()) -> AIProviderRegistry {
         let disabled = Set((env["AI_PROVIDERS_DISABLED"] ?? "").split(separator: ",").map { AIProviderKind(String($0)) })
@@ -77,6 +94,7 @@ func configure(_ app: Application, environment env: [String: String] = ProcessIn
     let generator = StructuredGenerator(
         config: try AISetup.configSource(environment: env),
         registry: AISetup.registry(environment: env, logger: ai),
+        policy: AISetup.policy(environment: env),
         logger: ai
     )
     // ErrorDTO for every failure (replaces Vapor's default ErrorMiddleware), plus request logging.

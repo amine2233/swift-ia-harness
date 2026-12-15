@@ -91,4 +91,26 @@ struct SwiftConfigurationTests {
         #expect(try await source.current().provider("anthropic")?.apiKey == "second")
         #expect(try await source.current().defaultProvider?.id == "anthropic")
     }
+
+    @Test
+    func timeoutsAreParameters() async throws {
+        let policy = AISetup.policy(environment: ["AI_TIMEOUT": "600", "AI_FIRST_TOKEN_TIMEOUT": "0", "AI_MAX_ATTEMPTS": "3"])
+        #expect(policy.timeout == .seconds(600))
+        #expect(policy.firstTokenTimeout == nil)
+        #expect(policy.maxAttempts == 3)
+        #expect(AISetup.policy(environment: ["AI_TIMEOUT": "nope"]).timeout == GenerationPolicy.default.timeout)
+
+        let yaml = FileManager.default.temporaryDirectory.appendingPathComponent("timeouts-\(UUID()).yaml")
+        try """
+        ai:
+          provider_ids: [local]
+          providers:
+            local: { kind: openai, model: bonsai, base_url: "http://localhost:1234/v1", timeout: 1500, first_token_timeout: 900 }
+        """.write(to: yaml, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: yaml) }
+        let local = try #require(try await SwiftConfigurationAISource(path: yaml.path, dotEnvPath: nil, environment: [:]).current().provider("local"))
+        #expect(local.timeoutSeconds == 1500)
+        #expect(local.firstTokenTimeoutSeconds == 900)
+        #expect(GenerationPolicy.default.applying(local).timeout == .seconds(1500))
+    }
 }

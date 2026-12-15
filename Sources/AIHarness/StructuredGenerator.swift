@@ -131,7 +131,7 @@ public struct StructuredGenerator: Sendable {
             ProviderInfo(
                 id: $0.id, kind: $0.kind, name: $0.name, model: $0.model,
                 isDefault: $0.id == config.defaultProviderId,
-                isReady: !$0.requiresAPIKey || $0.hasAPIKey
+                isReady: !registry.requiresAPIKey($0) || $0.hasAPIKey
             )
         }
     }
@@ -165,11 +165,12 @@ public struct StructuredGenerator: Sendable {
         meta["prompt_chars"] = String(request.prompt.count)
         log.info("generation started", meta)
 
+        let policy = policy.applying(config)
         var attempt = 1
         while true {
             let progress = Progress()
             do {
-                let generated = try await withDeadlines(progress: progress) {
+                let generated = try await withDeadlines(policy: policy, progress: progress) {
                     try await self.attempt(task, request: request, provider: provider, config: config,
                                            progress: progress, started: started, stage: stage, emit: emit)
                 }
@@ -253,7 +254,7 @@ public struct StructuredGenerator: Sendable {
                             "\(config.name) returned an unusable answer: \(error.localizedDescription)"
                         )
                     }
-                    let priced = Self.priced(usage, for: config)
+                    let priced = Self.priced(usage, for: config, isFree: registry.isFree(config.kind))
                     if priced != usage { emit(.usage(priced)) }
                     return Generated(output: output, providerId: config.id, model: model, usage: priced)
                 }
@@ -268,10 +269,10 @@ public struct StructuredGenerator: Sendable {
 
     /// Runs `operation` under the policy's first-token and total deadlines.
     private func withDeadlines<T: Sendable>(
+        policy: GenerationPolicy,
         progress: Progress,
         _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        let policy = policy
         guard policy.timeout != nil || policy.firstTokenTimeout != nil else { return try await operation() }
 
         return try await withThrowingTaskGroup(of: T.self) { group in
@@ -351,14 +352,14 @@ public struct StructuredGenerator: Sendable {
     }
 
     /// Vendor-reported cost wins; otherwise the configured pricing, or zero for local models.
-    public static func priced(_ usage: CompletionUsage, for config: AIProviderConfig) -> CompletionUsage {
+    public static func priced(_ usage: CompletionUsage, for config: AIProviderConfig, isFree: Bool? = nil) -> CompletionUsage {
         guard usage.costUSD == nil else { return usage }
 
         var priced = usage
         if let pricing = config.pricing {
             priced.costUSD = pricing.cost(inputTokens: usage.inputTokens, outputTokens: usage.outputTokens)
             priced.estimated = true
-        } else if config.kind.isFree {
+        } else if isFree ?? config.kind.isFree {
             priced.costUSD = 0
         }
         return priced
@@ -395,7 +396,7 @@ public struct StructuredGenerator: Sendable {
             }
             selected = found
         }
-        if selected.requiresAPIKey, !selected.hasAPIKey {
+        if registry.requiresAPIKey(selected), !selected.hasAPIKey {
             let source = selected.apiKeyEnv.map { " (expected in $\($0))" } ?? ""
             log.warning("provider has no API key", ["provider": selected.id, "api_key_env": selected.apiKeyEnv ?? ""])
             throw GenerationError.unauthorized("\(selected.name) has no API key\(source)")

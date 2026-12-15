@@ -35,6 +35,9 @@ public struct AIProviderKind: RawRepresentable, Hashable, Codable, Sendable, Exp
     public static let huggingface: Self = "huggingface"
     /// OpenRouter (OpenAI-compatible, `https://openrouter.ai/api/v1`): hundreds of models, `:free` ones cost nothing.
     public static let openrouter: Self = "openrouter"
+    /// A LiteLLM proxy (OpenAI-compatible, default `http://localhost:4000/v1`): one endpoint in front of
+    /// 100+ vendors, with its own keys, budgets and fallbacks. Key = a LiteLLM virtual/master key.
+    public static let litellm: Self = "litellm"
     /// The Claude Code CLI in headless mode (macOS/Linux): uses the machine's Claude login, no API key.
     public static let claudeCode: Self = "claude_code"
     /// The OpenAI Codex CLI in non-interactive mode (`codex exec`, macOS/Linux): uses the machine's Codex login.
@@ -44,13 +47,14 @@ public struct AIProviderKind: RawRepresentable, Hashable, Codable, Sendable, Exp
     /// Scripted provider for tests, previews and demos.
     public static let fake: Self = "fake"
 
-    /// Local runtimes: no bill per call.
+    /// Built-in descriptor's `isFree` (false for unknown kinds). Prefer `AIProviderRegistry.isFree(_:)`.
     public var isFree: Bool {
-        [.apple, .ollama, .huggingface, .fake].contains(self)
+        AIProviderDescriptor.builtIn(self)?.isFree ?? false
     }
 
+    /// Built-in descriptor's `requiresAPIKey`. Prefer `AIProviderRegistry.requiresAPIKey(_:)`.
     public var requiresAPIKey: Bool {
-        [.anthropic, .openai, .gemini, .huggingface, .openrouter].contains(self)
+        AIProviderDescriptor.builtIn(self)?.requiresAPIKey ?? false
     }
 }
 
@@ -129,9 +133,16 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
     public var pricing: AIPricing?
     /// Free-form, vendor-specific settings (e.g. an executable path, extra headers).
     public var options: [String: String]
+    /// Overrides `GenerationPolicy.timeout` for this provider (slow local models, CLIs), in seconds.
+    public var timeoutSeconds: Double?
+    /// Overrides `GenerationPolicy.firstTokenTimeout` for this provider, in seconds
+    /// (e.g. a reasoning model that thinks for minutes before writing).
+    public var firstTokenTimeoutSeconds: Double?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, model, pricing, options
+        case timeoutSeconds = "timeout"
+        case firstTokenTimeoutSeconds = "first_token_timeout"
         case baseURL = "base_url"
         case apiKey = "api_key"
         case apiKeyEnv = "api_key_env"
@@ -141,7 +152,8 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
     public init(
         id: String, kind: AIProviderKind, name: String, model: String,
         baseURL: String? = nil, apiKey: String? = nil, apiKeyEnv: String? = nil, maxTokens: Int? = nil,
-        pricing: AIPricing? = nil, options: [String: String] = [:]
+        pricing: AIPricing? = nil, options: [String: String] = [:],
+        timeoutSeconds: Double? = nil, firstTokenTimeoutSeconds: Double? = nil
     ) throws {
         guard Self.isValidId(id) else { throw AIConfigError.invalidProviderId(id) }
 
@@ -166,6 +178,11 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
         self.maxTokens = maxTokens
         self.pricing = pricing
         self.options = options
+        for value in [timeoutSeconds, firstTokenTimeoutSeconds].compactMap({ $0 }) where !(value > 0 && value.isFinite) {
+            throw AIConfigError.invalid("timeouts must be positive seconds, got \(value)")
+        }
+        self.timeoutSeconds = timeoutSeconds
+        self.firstTokenTimeoutSeconds = firstTokenTimeoutSeconds
     }
 
     public init(from decoder: any Decoder) throws {
@@ -181,19 +198,19 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
             apiKeyEnv: container.decodeIfPresent(String.self, forKey: .apiKeyEnv),
             maxTokens: container.decodeIfPresent(Int.self, forKey: .maxTokens),
             pricing: container.decodeIfPresent(AIPricing.self, forKey: .pricing),
-            options: container.decodeIfPresent([String: String].self, forKey: .options) ?? [:]
+            options: container.decodeIfPresent([String: String].self, forKey: .options) ?? [:],
+            timeoutSeconds: container.decodeIfPresent(Double.self, forKey: .timeoutSeconds),
+            firstTokenTimeoutSeconds: container.decodeIfPresent(Double.self, forKey: .firstTokenTimeoutSeconds)
         )
     }
 
     public var hasAPIKey: Bool { apiKey?.isEmpty == false }
 
-    /// Whether this provider needs a key: its kind does, except an `openai`-kind provider whose
-    /// `base_url` points at a local or private server (LM Studio, llama.cpp, vLLM, LocalAI, Jan…).
+    /// Whether this provider needs a key, per its kind's built-in descriptor: e.g. an `openai` or
+    /// `litellm` provider whose `base_url` is local or private (LM Studio, llama.cpp, vLLM…) does not.
+    /// A registry with custom modules answers with `AIProviderRegistry.requiresAPIKey(_:)`.
     public var requiresAPIKey: Bool {
-        guard kind.requiresAPIKey else { return false }
-        guard kind == .openai, let baseURL, let host = URL(string: baseURL)?.host?.lowercased() else { return true }
-
-        return !Self.isLocal(host: host)
+        AIProviderDescriptor.builtIn(kind)?.requiresAPIKey(for: self) ?? false
     }
 
     /// localhost, loopback, `.local` and private IPv4 ranges.
