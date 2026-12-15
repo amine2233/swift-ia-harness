@@ -12,6 +12,7 @@ struct SwiftConfigurationTests {
     func readsTheYAMLExampleWithEnvironmentOverrides() async throws {
         let source = SwiftConfigurationAISource(
             path: directory.appendingPathComponent("config.example.yaml").path,
+            dotEnvPath: nil,
             environment: ["AI_PROVIDERS_CLAUDE_API_KEY": "sk-test", "AI_DEFAULT_PROVIDER": "local"]
         )
         let config = try await source.current()
@@ -28,7 +29,7 @@ struct SwiftConfigurationTests {
     @Test
     func readsTheJSONExample() async throws {
         let config = try await SwiftConfigurationAISource(
-            path: directory.appendingPathComponent("config.example.json").path, environment: [:]
+            path: directory.appendingPathComponent("config.example.json").path, dotEnvPath: nil, environment: [:]
         ).current()
         #expect(config.defaultProvider?.id == "claude")
         #expect(config.provider("local")?.model == "llama3.2")
@@ -36,7 +37,7 @@ struct SwiftConfigurationTests {
 
     @Test
     func environmentAloneIsEnoughAndBadKindsAreReported() async throws {
-        let envOnly = try await SwiftConfigurationAISource(path: "/nonexistent.yaml", environment: [
+        let envOnly = try await SwiftConfigurationAISource(path: "/nonexistent.yaml", dotEnvPath: nil, environment: [
             "AI_PROVIDER_IDS": "box",
             "AI_PROVIDERS_BOX_KIND": "ollama",
             "AI_PROVIDERS_BOX_MODEL": "qwen3"
@@ -44,9 +45,50 @@ struct SwiftConfigurationTests {
         #expect(envOnly.defaultProvider?.model == "qwen3")
 
         await #expect(throws: AIConfigError.self) {
-            _ = try await SwiftConfigurationAISource(path: "/nonexistent.yaml", environment: [
+            _ = try await SwiftConfigurationAISource(path: "/nonexistent.yaml", dotEnvPath: nil, environment: [
                 "AI_PROVIDER_IDS": "box"
             ]).current()
         }
+    }
+
+    @Test
+    func tokenComesFromDotEnvThroughApiKeyEnvAndTheProcessWins() async throws {
+        let dotEnv = FileManager.default.temporaryDirectory.appendingPathComponent("ticket-\(UUID()).env")
+        try "ANTHROPIC_API_KEY=from-dotenv\nGROQ_API_KEY=groq-dotenv\n".write(to: dotEnv, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: dotEnv) }
+        let yaml = directory.appendingPathComponent("config.example.yaml").path
+
+        let fromFile = try await SwiftConfigurationAISource(path: yaml, dotEnvPath: dotEnv.path, environment: [:]).current()
+        #expect(fromFile.provider("claude")?.apiKey == "from-dotenv")
+        #expect(fromFile.provider("claude")?.apiKeyEnv == "ANTHROPIC_API_KEY")
+        #expect(fromFile.provider("groq")?.apiKey == "groq-dotenv")
+        #expect(fromFile.provider("local")?.apiKey == nil)
+
+        let processWins = try await SwiftConfigurationAISource(
+            path: yaml, dotEnvPath: dotEnv.path, environment: ["ANTHROPIC_API_KEY": "from-process"]
+        ).current()
+        #expect(processWins.provider("claude")?.apiKey == "from-process")
+
+        let overrideWins = try await SwiftConfigurationAISource(
+            path: yaml, dotEnvPath: dotEnv.path, environment: ["AI_PROVIDERS_CLAUDE_API_KEY": "override"]
+        ).current()
+        #expect(overrideWins.provider("claude")?.apiKey == "override")
+
+        // rotating the key in .env applies on the next call, no restart
+        try "ANTHROPIC_API_KEY=rotated\n".write(to: dotEnv, atomically: true, encoding: .utf8)
+        let rotated = try await SwiftConfigurationAISource(path: yaml, dotEnvPath: dotEnv.path, environment: [:]).current()
+        #expect(rotated.provider("claude")?.apiKey == "rotated")
+    }
+
+    @Test
+    func envOnlySetupResolvesTokensFromDotEnvOnEveryCall() async throws {
+        let dotEnv = FileManager.default.temporaryDirectory.appendingPathComponent("ticket-\(UUID()).env")
+        try "ANTHROPIC_API_KEY=first\n".write(to: dotEnv, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: dotEnv) }
+        let source = try AISetup.configSource(environment: ["DOTENV_PATH": dotEnv.path])
+        #expect(try await source.current().provider("anthropic")?.apiKey == "first")
+        try "ANTHROPIC_API_KEY=second\n".write(to: dotEnv, atomically: true, encoding: .utf8)
+        #expect(try await source.current().provider("anthropic")?.apiKey == "second")
+        #expect(try await source.current().defaultProvider?.id == "anthropic")
     }
 }

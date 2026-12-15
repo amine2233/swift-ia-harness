@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "swift-ia-harness",
-    platforms: [.macOS(.v14), .iOS(.v17), .visionOS(.v1)],
+    platforms: [.macOS(.v15), .iOS(.v17), .visionOS(.v1)],
     products: [
         /// Provider protocol, structured tasks, streaming partial JSON, registry, config, pricing. Foundation only.
         .library(name: "AIHarness", targets: ["AIHarness"]),

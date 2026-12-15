@@ -112,6 +112,10 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
     public var model: String
     public var baseURL: String?
     public var apiKey: String?
+    /// Name of the environment variable holding the API key (`ANTHROPIC_API_KEY`), so the
+    /// config says *where* the secret lives instead of containing it. Resolved by
+    /// `AIConfig.resolvingSecrets(environment:)` / the config sources.
+    public var apiKeyEnv: String?
     public var maxTokens: Int?
     public var pricing: AIPricing?
     /// Free-form, vendor-specific settings (e.g. an executable path, extra headers).
@@ -121,13 +125,14 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
         case id, kind, name, model, pricing, options
         case baseURL = "base_url"
         case apiKey = "api_key"
+        case apiKeyEnv = "api_key_env"
         case maxTokens = "max_tokens"
     }
 
     public init(
         id: String, kind: AIProviderKind, name: String, model: String,
-        baseURL: String? = nil, apiKey: String? = nil, maxTokens: Int? = nil, pricing: AIPricing? = nil,
-        options: [String: String] = [:]
+        baseURL: String? = nil, apiKey: String? = nil, apiKeyEnv: String? = nil, maxTokens: Int? = nil,
+        pricing: AIPricing? = nil, options: [String: String] = [:]
     ) throws {
         guard Self.isValidId(id) else { throw AIConfigError.invalidProviderId(id) }
 
@@ -148,6 +153,7 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
         self.model = model
         self.baseURL = baseURL
         self.apiKey = apiKey?.isEmpty == true ? nil : apiKey
+        self.apiKeyEnv = apiKeyEnv?.isEmpty == true ? nil : apiKeyEnv
         self.maxTokens = maxTokens
         self.pricing = pricing
         self.options = options
@@ -163,6 +169,7 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
             model: container.decode(String.self, forKey: .model),
             baseURL: container.decodeIfPresent(String.self, forKey: .baseURL),
             apiKey: container.decodeIfPresent(String.self, forKey: .apiKey),
+            apiKeyEnv: container.decodeIfPresent(String.self, forKey: .apiKeyEnv),
             maxTokens: container.decodeIfPresent(Int.self, forKey: .maxTokens),
             pricing: container.decodeIfPresent(AIPricing.self, forKey: .pricing),
             options: container.decodeIfPresent([String: String].self, forKey: .options) ?? [:]
@@ -250,21 +257,35 @@ public struct AIConfig: Codable, Equatable, Sendable {
         defaultProviderId = id
     }
 
-    /// Fills missing API keys from the environment: `<PREFIX>_<ID>_API_KEY` (id uppercased).
-    /// Environment keys are never written back to a file.
-    public func applyingEnvironmentKeys(
+    /// Resolves every provider's API key from the environment. Precedence, highest first:
+    /// 1. `<PREFIX>_<ID>_API_KEY` (e.g. `AI_PROVIDERS_CLAUDE_API_KEY`), an explicit per-provider override;
+    /// 2. the variable named by the provider's `api_key_env` (e.g. `ANTHROPIC_API_KEY`);
+    /// 3. an `api_key` written in the config itself (discouraged: keep secrets out of files).
+    ///
+    /// Pass a merged dictionary (`DotEnv.merged(...)`) to honour a `.env` file. Nothing is written back.
+    public func resolvingSecrets(
         prefix: String = "AI_PROVIDERS",
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> AIConfig {
         var copy = self
         copy.providers = providers.map { provider in
             var provider = provider
-            if let key = environment["\(prefix)_\(provider.id.uppercased())_API_KEY"], !key.isEmpty {
+            let override = environment["\(prefix)_\(provider.id.uppercased())_API_KEY"]
+            let named = provider.apiKeyEnv.flatMap { environment[$0] }
+            if let key = [override, named].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                 provider.apiKey = key
             }
             return provider
         }
         return copy
+    }
+
+    @available(*, deprecated, renamed: "resolvingSecrets(prefix:environment:)")
+    public func applyingEnvironmentKeys(
+        prefix: String = "AI_PROVIDERS",
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> AIConfig {
+        resolvingSecrets(prefix: prefix, environment: environment)
     }
 }
 
@@ -281,17 +302,21 @@ public struct StaticAIConfigSource: AIConfigSource {
 }
 
 /// A JSON file re-read on every call (cheap, and edits apply without restart).
+/// Secrets are resolved on every call from the process environment, layered over an
+/// optional `.env` file (the process wins), so rotating a key needs no restart.
 public struct FileAIConfigSource: AIConfigSource {
     public let url: URL
-    public let environmentPrefix: String?
+    public let dotEnv: URL?
+    public let environmentPrefix: String
 
-    public init(url: URL, environmentPrefix: String? = "AI_PROVIDERS") {
+    public init(url: URL, dotEnv: URL? = nil, environmentPrefix: String = "AI_PROVIDERS") {
         self.url = url
+        self.dotEnv = dotEnv
         self.environmentPrefix = environmentPrefix
     }
 
     public func current() async throws -> AIConfig {
-        let config = try AIConfig.load(contentsOf: url)
-        return environmentPrefix.map { config.applyingEnvironmentKeys(prefix: $0) } ?? config
+        let environment = try DotEnv.merged(file: dotEnv)
+        return try AIConfig.load(contentsOf: url).resolvingSecrets(prefix: environmentPrefix, environment: environment)
     }
 }

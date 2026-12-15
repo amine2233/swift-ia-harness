@@ -48,6 +48,12 @@ public struct LocalDraftEngine: DraftEngine {
         )
     }
 
+    /// Calls the vendor directly with the token saved in Settings › Providers (bring your own key).
+    /// Settings are read on every draft, so a new token or default applies immediately.
+    public static func direct(settings: ProviderSettings) -> LocalDraftEngine {
+        LocalDraftEngine(generator: StructuredGenerator(config: settings.configSource, registry: .standard()))
+    }
+
     /// A scripted model, for previews, tests and the simulator without Apple Intelligence.
     public static func demo() -> LocalDraftEngine {
         var registry = AIProviderRegistry()

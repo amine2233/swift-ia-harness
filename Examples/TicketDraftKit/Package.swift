@@ -5,7 +5,7 @@ import PackageDescription
 /// ticket from a one-line idea. Depends on the core only (no vendor SDK).
 let package = Package(
     name: "TicketDraftKit",
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    platforms: [.macOS(.v15), .iOS(.v17)],
     products: [.library(name: "TicketDraftKit", targets: ["TicketDraftKit"])],
     dependencies: [.package(name: "swift-ia-harness", path: "../..")],
     targets: [

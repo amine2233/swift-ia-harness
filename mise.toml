@@ -2,7 +2,8 @@
 # mise and runs `mise run <task>`. Keep task NAMES stable; bodies are per project.
 
 [tools]
-swift = "6.4.3"
+# Linux only: on macOS the Xcode toolchain must match the SDK (FoundationModels), so CI uses Xcode's Swift.
+swift = { version = "6.4.3", os = ["linux"] }
 "github:executor-cli/executor" = "0.28.5"
 
 # The release tarball ships only the binary: `assay linter` aborts without the LinterKit resource bundle,

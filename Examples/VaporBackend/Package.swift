@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "VaporBackend",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     dependencies: [
         .package(name: "swift-ia-harness", path: "../.."),
         .package(name: "TicketDraftKit", path: "../TicketDraftKit"),

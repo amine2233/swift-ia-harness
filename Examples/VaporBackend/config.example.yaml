@@ -1,6 +1,12 @@
 # Read by SwiftConfigurationAISource (apple/swift-configuration).
-# Run: AI_CONFIG=config.example.yaml AI_PROVIDERS_CLAUDE_API_KEY=sk-ant-… swift run TicketServer
-# Any key can come from the environment instead: ai.default_provider ← AI_DEFAULT_PROVIDER.
+#
+#   cp .env.example .env            # put the tokens there (git-ignored)
+#   AI_CONFIG=config.example.yaml swift run TicketServer
+#
+# Tokens are never written here: `api_key_env` names the variable that holds one,
+# read from the process environment or from `.env` (the process wins).
+# AI_PROVIDERS_<ID>_API_KEY overrides any provider's token; every other key can be
+# overridden the same way (ai.default_provider ← AI_DEFAULT_PROVIDER).
 ai:
   default_provider: claude
   provider_ids: [claude, local, groq, cli]
@@ -9,6 +15,7 @@ ai:
       kind: anthropic
       name: Claude Sonnet
       model: claude-sonnet-5-5
+      api_key_env: ANTHROPIC_API_KEY
       pricing:
         input_per_million: 3
         output_per_million: 15
@@ -21,6 +28,7 @@ ai:
       name: Groq
       model: llama-3.3-70b-versatile
       base_url: https://api.groq.com/openai/v1
+      api_key_env: GROQ_API_KEY
     cli:
       kind: claude_code
       name: Claude Code

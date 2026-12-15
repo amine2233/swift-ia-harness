@@ -89,7 +89,7 @@ for try await event in generator.stream(SentimentTask(text: "I love it")) {
 | --- | --- |
 | [`Examples/TicketDraftKit`](Examples/TicketDraftKit) | The shared use case: `DraftTicketTask` (prompt, schema, lenient parse, partial preview) + `DraftTicketRequest`. Core-only dependency. |
 | [`Examples/VaporBackend`](Examples/VaporBackend) | Vapor 4 server. `GET /api/ai/providers`, `POST /api/tickets/draft` (JSON, or SSE with `Accept: text/event-stream`). Generic `respond(to:task:)` serves any task. |
-| [`Examples/iOSApp`](Examples/iOSApp) | SwiftUI app. Same screen, three engines: **Server** (SSE via `GenerationClient`), **On device** (Apple Foundation Models through the same `DraftTicketTask`), **Demo** (fake provider, works in the simulator). |
+| [`Examples/iOSApp`](Examples/iOSApp) | SwiftUI app. Same screen, four engines: **Server** (SSE via `GenerationClient`), **Direct** (your token from Settings › Providers, stored in the Keychain), **On device** (Apple Foundation Models through the same `DraftTicketTask`), **Demo** (fake provider, works in the simulator). |
 
 ### Backend
 
@@ -104,12 +104,52 @@ curl -N -H 'Accept: text/event-stream' -H 'Content-Type: application/json' \
      -d '{"idea":"export the board as CSV"}' http://127.0.0.1:8080/api/tickets/draft
 ```
 
+#### Tokens: `.env` or environment variables
+
+Tokens never go in a config file. Put them in the environment or in a git-ignored `.env`
+([`.env.example`](Examples/VaporBackend/.env.example)); a real environment variable always wins over `.env`:
+
+```sh
+cd Examples/VaporBackend
+cp .env.example .env          # ANTHROPIC_API_KEY=sk-ant-…
+swift run TicketServer        # anthropic provider appears, its token read from .env
+```
+
+The config says **which variable** holds a provider's token with `api_key_env`:
+
+```yaml
+claude:
+  kind: anthropic
+  model: claude-sonnet-5-5
+  api_key_env: ANTHROPIC_API_KEY   # the name of the variable, not the token
+```
+
+Resolution, highest priority first: `AI_PROVIDERS_<ID>_API_KEY` (explicit per-provider override) → the variable named by
+`api_key_env` → `api_key` in the file (discouraged). The lookup happens on every request, so editing `.env` or
+exporting a new value rotates a key without a restart. `DOTENV_PATH` points at another file (default `.env`).
+
+In code it is the same mechanism, outside Vapor too:
+
+```swift
+let config = try AIConfig(providers: [
+    AIProviderConfig(id: "claude", kind: .anthropic, name: "Claude", model: "claude-sonnet-5-5",
+                     apiKeyEnv: "ANTHROPIC_API_KEY")
+])
+// resolve now, from the process env layered over .env …
+let resolved = config.resolvingSecrets(environment: try DotEnv.merged(file: URL(fileURLWithPath: ".env")))
+// … or on every call:
+let source = FileAIConfigSource(url: configURL, dotEnv: URL(fileURLWithPath: ".env"))
+```
+
+To point a provider at another variable, change `api_key_env` (config) or `apiKeyEnv:` (code); to use another
+token for one run, export `AI_PROVIDERS_<ID>_API_KEY`.
+
 #### Config with apple/swift-configuration
 
 [`SwiftConfigurationAISource`](Examples/VaporBackend/Sources/TicketServer/SwiftConfigurationAISource.swift) is an
 `AIConfigSource` built on [swift-configuration](https://github.com/apple/swift-configuration): a JSON or YAML file
 ([`config.example.yaml`](Examples/VaporBackend/config.example.yaml), [`config.example.json`](Examples/VaporBackend/config.example.json))
-layered under environment variables, re-read on every request (edits apply live). Keys are flattened, so every
+layered under `.env` and the environment variables, re-read on every request (edits apply live). Keys are flattened, so every
 value can come from the environment and secrets never touch the file:
 
 | Key | Env override |
@@ -117,12 +157,13 @@ value can come from the environment and secrets never touch the file:
 | `ai.default_provider` | `AI_DEFAULT_PROVIDER` |
 | `ai.provider_ids` (list) | `AI_PROVIDER_IDS=claude,local` |
 | `ai.providers.claude.api_key` | `AI_PROVIDERS_CLAUDE_API_KEY` |
+| `ai.providers.claude.api_key_env` | `AI_PROVIDERS_CLAUDE_API_KEY_ENV` |
 | `ai.providers.claude.model` | `AI_PROVIDERS_CLAUDE_MODEL` |
 
 A file is optional: `AI_CONFIG=/nonexistent.yaml AI_PROVIDER_IDS=box AI_PROVIDERS_BOX_KIND=ollama AI_PROVIDERS_BOX_MODEL=qwen3`
 is a complete setup. Copy the file into your own server to reuse it — the core package stays free of the dependency.
 
-Env: `HOST`, `PORT`, `AI_CONFIG`, `AI_DEFAULT`, `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`,
+Env: `HOST`, `PORT`, `AI_CONFIG`, `DOTENV_PATH`, `AI_DEFAULT`, `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`,
 `OPENAI_API_KEY`/`OPENAI_MODEL`/`OPENAI_BASE_URL`, `OLLAMA_MODEL`, `CLAUDE_CODE=1`, `AI_PROVIDERS_DISABLED=ollama,claude_code`.
 
 ### iOS app
@@ -133,8 +174,20 @@ xcodegen            # brew install xcodegen
 open TicketDrafter.xcodeproj
 ```
 
+**Settings › Providers › Token** (gear icon): each provider (Anthropic, OpenAI, Gemini preset; add others, e.g.
+an OpenAI-compatible base URL or a local Ollama) has a **Token** field. Paste the key and tap **Save**: it goes to the
+Keychain (this device only, never UserDefaults/iCloud); the row shows a key icon and the field a mask like `sk-a…9f3c`.
+To change it, paste a new one and Save; **Remove token** deletes it. Pick the provider under **Default**, then choose
+**Direct (your token)** in the model menu: the app calls the vendor itself with that token. Settings and Keychain are
+read again on every draft, so a new token or default applies to the next one, no restart. A missing token gives
+“No token for Anthropic: add one in Settings › Providers › Anthropic › Token”.
+
+In code: `ProviderSettings` (list + default in UserDefaults, tokens in a `TokenStore` — `KeychainTokenStore` or
+`InMemoryTokenStore`), and `LocalDraftEngine.direct(settings:)`, which builds a `StructuredGenerator` on
+`settings.configSource`.
+
 Or skip XcodeGen: new iOS App in Xcode → add local package `Examples/iOSApp/TicketDrafterFeature` →
-replace the app file with `App/TicketDrafterApp.swift`. Pick the engine from the toolbar (⚙︎ cpu icon);
+replace the app file with `App/TicketDrafterApp.swift`. Pick the engine from the toolbar (cpu icon): Server, Direct, On device, Demo;
 for **Server**, run the backend and use `http://127.0.0.1:8080` in the simulator (your Mac's LAN IP on a device,
 with `HOST=0.0.0.0`). **On device** needs iOS 26 with Apple Intelligence enabled.
 

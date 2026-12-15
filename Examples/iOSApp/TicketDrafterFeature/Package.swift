@@ -5,7 +5,7 @@ import PackageDescription
 /// through the Vapor backend (SSE) or directly on device (Apple Foundation Models).
 let package = Package(
     name: "TicketDrafterFeature",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS(.v17), .macOS(.v15)],
     products: [.library(name: "TicketDrafterFeature", targets: ["TicketDrafterFeature"])],
     dependencies: [
         .package(name: "swift-ia-harness", path: "../../.."),

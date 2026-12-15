@@ -11,7 +11,7 @@ struct TicketServerTests {
     func withApp(_ body: (Application) async throws -> Void) async throws {
         let app = try await Application.make(.testing)
         do {
-            try configure(app, environment: [:]) // only the demo provider
+            try configure(app, environment: ["DOTENV_PATH": "/nonexistent/.env"]) // only the demo provider
             try await body(app)
         } catch {
             try await app.asyncShutdown()

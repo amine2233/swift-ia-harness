@@ -7,3 +7,6 @@ Examples/**/.swiftpm/
 .env.local
 Package.resolved
 public/
+.env
+.env.*
+!.env.example
