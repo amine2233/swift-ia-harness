@@ -72,6 +72,10 @@ Vendors live in provider modules (`AIHarnessAnyLanguageModel`, `AIHarnessClaudeC
 - ``AIProviderModule``
 - ``AIProviderDescriptor``
 - ``AIProviderContext``
+- ``AIModelInfo``
+- ``MCPConfig``
+- ``MCPServerSpec``
+- ``MCPConfigSource``
 - ``AIProvider``
 - ``AIProviderRegistry``
 - ``CompletionRequest``

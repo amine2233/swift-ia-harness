@@ -1,4 +1,7 @@
 import AIHarness
+#if os(macOS) || os(Linux)
+import AIHarnessCLISupport
+#endif
 import Foundation
 
 /// `antigravity`: Google Antigravity's CLI (`agy --print`, Gemini models), macOS and Linux.
@@ -16,6 +19,24 @@ public struct AntigravityModule: AIProviderModule {
         [AIProviderDescriptor(kind: .antigravity, displayName: "Antigravity (Gemini)", transport: .cli)]
 #else
         []
+#endif
+    }
+
+    /// `agy models`: one `id<TAB>name` line per model.
+    public func listModels(for config: AIProviderConfig, context: AIProviderContext) async throws -> [AIModelInfo] {
+#if os(macOS) || os(Linux)
+        var models: [AIModelInfo] = []
+        for try await line in Subprocess.lines(
+            config.options["executable"] ?? executable, arguments: ["models"], timeout: 30,
+            classify: AntigravityProvider.classifyExit
+        ) {
+            let parts = line.split(separator: "\t", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, !parts[0].isEmpty, !parts[0].contains(" ") else { continue }
+            models.append(AIModelInfo(id: parts[0], displayName: parts[1]))
+        }
+        return models
+#else
+        return []
 #endif
     }
 

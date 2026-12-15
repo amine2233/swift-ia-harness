@@ -82,16 +82,18 @@ public struct StructuredGenerator: Sendable {
         self.log = logger.scoped(AILogSource.generator)
     }
 
-    /// Streams the run of `task`; `providerId` nil = the configured default.
+    /// Streams the run of `task`; `providerId` nil = the configured default, `model` nil = its configured model
+    /// (another model must be allowed by the provider's `models`).
     /// The stream finishes with a `.result` or throws a `GenerationError` (or `CancellationError`).
     public func stream<Task: StructuredTask>(
         _ task: Task,
-        providerId: String? = nil
+        providerId: String? = nil,
+        model: String? = nil
     ) -> AsyncThrowingStream<GenerationEvent<Task.Output, Task.Partial>, any Error> {
         AsyncThrowingStream { continuation in
             let work = _Concurrency.Task {
                 do {
-                    try await self.run(task, providerId: providerId) { continuation.yield($0) }
+                    try await self.run(task, providerId: providerId, model: model) { continuation.yield($0) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -104,9 +106,10 @@ public struct StructuredGenerator: Sendable {
     /// The non-streaming form.
     public func generate<Task: StructuredTask>(
         _ task: Task,
-        providerId: String? = nil
+        providerId: String? = nil,
+        model: String? = nil
     ) async throws -> Generated<Task.Output> {
-        for try await event in stream(task, providerId: providerId) {
+        for try await event in stream(task, providerId: providerId, model: model) {
             if case let .result(generated) = event { return generated }
         }
         try _Concurrency.Task.checkCancellation() // a cancelled consumer ends the stream early
@@ -147,6 +150,7 @@ public struct StructuredGenerator: Sendable {
     private func run<Task: StructuredTask>(
         _ task: Task,
         providerId: String?,
+        model: String?,
         emit: @escaping @Sendable (GenerationEvent<Task.Output, Task.Partial>) -> Void
     ) async throws {
         let started = Date()
@@ -155,7 +159,7 @@ public struct StructuredGenerator: Sendable {
         }
 
         stage(.resolve, nil)
-        let (provider, config) = try await resolve(providerId)
+        let (provider, config) = try await resolve(providerId, model: model)
         stage(.resolve, "\(config.name) (\(config.model))")
         var meta: AILogMetadata = ["task": task.schemaName, "provider": config.id, "model": config.model]
 
@@ -380,7 +384,41 @@ public struct StructuredGenerator: Sendable {
         }
     }
 
-    private func resolve(_ id: String?) async throws -> (any AIProvider, AIProviderConfig) {
+    /// The models a caller may pick for a provider (nil = the default provider): what the vendor lists,
+    /// narrowed to the provider's `models` allowlist when set; the configured model is always first.
+    public func models(providerId: String? = nil) async throws -> [AIModelInfo] {
+        let config = try await providerConfig(providerId)
+        var listed: [AIModelInfo]
+        do {
+            listed = try await registry.listModels(config)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let failure = GenerationError.wrap(error)
+            log.warning("cannot list models", ["provider": config.id, "code": failure.code, "error": failure.localizedDescription])
+            throw failure
+        }
+        if let allowed = config.models {
+            let byId = Dictionary(listed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            listed = allowed.map { byId[$0] ?? AIModelInfo(id: $0) }
+        }
+        listed.removeAll { $0.id == config.model }
+        var current = AIModelInfo(id: config.model)
+        current.isDefault = true
+        return [current] + listed
+    }
+
+    private func providerConfig(_ id: String?) async throws -> AIProviderConfig {
+        let config = try await loadConfig()
+        if let id {
+            guard let found = config.provider(id) else { throw GenerationError.providerNotFound(id) }
+            return found
+        }
+        guard let found = config.defaultProvider else { throw GenerationError.notConfigured }
+        return found
+    }
+
+    private func resolve(_ id: String?, model: String? = nil) async throws -> (any AIProvider, AIProviderConfig) {
         let config = try await loadConfig()
         var selected: AIProviderConfig
         if let id {
@@ -395,6 +433,14 @@ public struct StructuredGenerator: Sendable {
                 throw GenerationError.notConfigured
             }
             selected = found
+        }
+        if let model, model != selected.model {
+            let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= 200, selected.allows(model: trimmed) else {
+                log.warning("model not allowed", ["provider": selected.id, "model": model])
+                throw GenerationError.invalidInput("model '\(model)' is not available for \(selected.name)")
+            }
+            selected = selected.with(model: trimmed)
         }
         if registry.requiresAPIKey(selected), !selected.hasAPIKey {
             let source = selected.apiKeyEnv.map { " (expected in $\($0))" } ?? ""

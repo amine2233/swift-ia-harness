@@ -106,7 +106,9 @@ public struct LocalDraftEngine: DraftEngine {
                             throw error.generationError
                         }
                     }
-                    let events = generator.stream(DraftTicketTask(request).with(skills: selected), providerId: request.provider)
+                    let events = generator.stream(
+                        DraftTicketTask(request).with(skills: selected), providerId: request.provider, model: request.model
+                    )
                     for try await event in events { continuation.yield(TicketFrame(event)) }
                     continuation.finish()
                 } catch {

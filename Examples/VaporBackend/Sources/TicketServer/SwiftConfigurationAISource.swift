@@ -113,7 +113,8 @@ struct SwiftConfigurationAISource: AIConfigSource {
                 options: options,
                 timeoutSeconds: scope.double(forKey: "timeout"),
                 firstTokenTimeoutSeconds: scope.double(forKey: "first_token_timeout"),
-                mcpServers: scope.stringArray(forKey: "mcp_servers", default: [])
+                mcpServers: scope.stringArray(forKey: "mcp_servers", default: []),
+                models: scope.stringArray(forKey: "models")
             ))
         }
         return try AIConfig(providers: providers, defaultProviderId: ai.string(forKey: "default_provider"))

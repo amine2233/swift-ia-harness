@@ -88,6 +88,28 @@ public struct AIProviderContext: Sendable {
     }
 }
 
+/// A model a provider can use.
+public struct AIModelInfo: Sendable, Equatable, Codable, Identifiable {
+    /// The value to put in `model` (config or request).
+    public let id: String
+    public var displayName: String?
+    /// Max context, in tokens, when the vendor says.
+    public var contextWindow: Int?
+    /// The provider's configured default.
+    public var isDefault: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, displayName = "display_name", contextWindow = "context_window", isDefault = "default"
+    }
+
+    public init(id: String, displayName: String? = nil, contextWindow: Int? = nil, isDefault: Bool = false) {
+        self.id = id
+        self.displayName = displayName
+        self.contextWindow = contextWindow
+        self.isDefault = isDefault
+    }
+}
+
 /// A pluggable family of providers: the kinds it serves and how to build them.
 ///
 /// Ship one module per dependency footprint (`AnyLanguageModelModule`, `ClaudeCodeModule`,
@@ -101,6 +123,14 @@ public protocol AIProviderModule: Sendable {
     var descriptors: [AIProviderDescriptor] { get }
     /// Builds a provider for one of `descriptors`' kinds.
     func makeProvider(for config: AIProviderConfig, context: AIProviderContext) throws -> any AIProvider
+    /// The models the vendor offers for this configuration (default: only the configured one).
+    func listModels(for config: AIProviderConfig, context: AIProviderContext) async throws -> [AIModelInfo]
+}
+
+extension AIProviderModule {
+    public func listModels(for config: AIProviderConfig, context: AIProviderContext) async throws -> [AIModelInfo] {
+        [AIModelInfo(id: config.model)]
+    }
 }
 
 /// Maps a provider kind to an implementation; filled by the composition root from modules
@@ -112,6 +142,8 @@ public struct AIProviderRegistry: Sendable {
     public typealias Factory = @Sendable (AIProviderConfig) throws -> any AIProvider
     private var factories: [AIProviderKind: Factory] = [:]
     private var descriptorsByKind: [AIProviderKind: AIProviderDescriptor] = [:]
+    public typealias ModelLister = @Sendable (AIProviderConfig) async throws -> [AIModelInfo]
+    private var listers: [AIProviderKind: ModelLister] = [:]
     private let disabled: Set<AIProviderKind>
     private let context: AIProviderContext
 
@@ -139,6 +171,8 @@ public struct AIProviderRegistry: Sendable {
         let context = context
         for descriptor in module.descriptors {
             register(descriptor) { config in try module.makeProvider(for: config, context: context) }
+            guard !disabled.contains(descriptor.kind) else { continue }
+            listers[descriptor.kind] = { config in try await module.listModels(for: config, context: context) }
         }
     }
 
@@ -163,6 +197,7 @@ public struct AIProviderRegistry: Sendable {
         for (kind, factory) in other.factories where !disabled.contains(kind) {
             copy.factories[kind] = factory
             copy.descriptorsByKind[kind] = other.descriptorsByKind[kind]
+            copy.listers[kind] = other.listers[kind]
         }
         return copy
     }
@@ -177,6 +212,14 @@ public struct AIProviderRegistry: Sendable {
         }
 
         return try factory(config)
+    }
+
+    /// The models `config`'s vendor offers (kinds without a module lister: just the configured model).
+    public func listModels(_ config: AIProviderConfig) async throws -> [AIModelInfo] {
+        guard factories[config.kind] != nil else {
+            throw AIProviderError.notConfigured("no implementation for kind '\(config.kind.rawValue)'")
+        }
+        return try await listers[config.kind]?(config) ?? [AIModelInfo(id: config.model)]
     }
 
     public var kinds: [AIProviderKind] {

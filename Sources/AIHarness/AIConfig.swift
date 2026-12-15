@@ -140,12 +140,15 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
     public var firstTokenTimeoutSeconds: Double?
     /// Names of the MCP servers (from `.mcp.json`) this provider may use. Empty = none.
     public var mcpServers: [String]
+    /// Models a caller may pick per request (besides `model`). nil = any model the vendor lists; [] = only `model`.
+    public var models: [String]?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, model, pricing, options
         case timeoutSeconds = "timeout"
         case firstTokenTimeoutSeconds = "first_token_timeout"
         case mcpServers = "mcp_servers"
+        case models
         case baseURL = "base_url"
         case apiKey = "api_key"
         case apiKeyEnv = "api_key_env"
@@ -157,7 +160,8 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
         baseURL: String? = nil, apiKey: String? = nil, apiKeyEnv: String? = nil, maxTokens: Int? = nil,
         pricing: AIPricing? = nil, options: [String: String] = [:],
         timeoutSeconds: Double? = nil, firstTokenTimeoutSeconds: Double? = nil,
-        mcpServers: [String] = []
+        mcpServers: [String] = [],
+        models: [String]? = nil
     ) throws {
         guard Self.isValidId(id) else { throw AIConfigError.invalidProviderId(id) }
 
@@ -188,6 +192,19 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
         self.timeoutSeconds = timeoutSeconds
         self.firstTokenTimeoutSeconds = firstTokenTimeoutSeconds
         self.mcpServers = mcpServers
+        self.models = models
+    }
+
+    /// Whether a caller may ask for `model` (the default always; an allowlist when `models` is set).
+    public func allows(model: String) -> Bool {
+        model == self.model || (models?.contains(model) ?? true)
+    }
+
+    /// This config with another model (for one request).
+    public func with(model: String) -> AIProviderConfig {
+        var copy = self
+        copy.model = model
+        return copy
     }
 
     public init(from decoder: any Decoder) throws {
@@ -206,7 +223,8 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
             options: container.decodeIfPresent([String: String].self, forKey: .options) ?? [:],
             timeoutSeconds: container.decodeIfPresent(Double.self, forKey: .timeoutSeconds),
             firstTokenTimeoutSeconds: container.decodeIfPresent(Double.self, forKey: .firstTokenTimeoutSeconds),
-            mcpServers: container.decodeIfPresent([String].self, forKey: .mcpServers) ?? []
+            mcpServers: container.decodeIfPresent([String].self, forKey: .mcpServers) ?? [],
+            models: container.decodeIfPresent([String].self, forKey: .models)
         )
     }
 

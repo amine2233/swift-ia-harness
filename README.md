@@ -135,6 +135,23 @@ send **names**:
 
 `task.with(skills:)` puts them in the instructions, so they work with every provider, CLIs included.
 
+## Models: list and pick
+
+Every module lists its vendor's models (`AIProviderModule.listModels`): `GET /models` for the OpenAI protocol
+(OpenAI — text models only —, DeepSeek, LM Studio, vLLM, LiteLLM, OpenRouter, Hugging Face), `/api/tags` for
+Ollama, the Anthropic and Gemini model APIs, `agy models` for Antigravity, aliases for Claude Code
+(`sonnet`, `opus`, `haiku`), `default` (+ your list) for Codex.
+
+```swift
+let models = try await generator.models(providerId: "deepseek")          // default first
+let draft = try await generator.generate(task, providerId: "deepseek", model: "deepseek-v4-pro")
+```
+
+A provider's `models: [...]` restricts what callers may pick (unset = anything the vendor lists, `[]` = only
+its `model`); anything else → `AI_INVALID_INPUT` (422). Vapor: `GET /api/ai/providers/{id}/models` and
+`{"provider": "deepseek", "model": "deepseek-v4-pro", ...}` in the draft request. iOS: the provider settings
+fetch the list (Direct mode), Settings › Server model picks the server's provider and model (Server mode).
+
 ## MCP servers
 
 MCP servers are declared in `.mcp.json`, the Claude Code format, with Claude-like scopes: `~/.mcp.json` (user) <

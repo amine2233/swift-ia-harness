@@ -277,4 +277,35 @@ struct ErrorHandlingTests {
             try JSONDecoder().decode(MCPConfig.self, from: Data(#"{"mcpServers":{"bad":{"type":"http"}}}"#.utf8))
         }
     }
+
+    @Test
+    func modelsCanBeListedAndPickedWithinTheAllowlist() async throws {
+        struct Lister: AIProviderModule {
+            var descriptors: [AIProviderDescriptor] { [AIProviderDescriptor(kind: "lst", displayName: "L", transport: .scripted)] }
+            func makeProvider(for config: AIProviderConfig, context: AIProviderContext) throws -> any AIProvider {
+                FakeProvider(config: config, respond: { _ in #"{"label":"positive","confidence":1}"# })
+            }
+            func listModels(for config: AIProviderConfig, context: AIProviderContext) async throws -> [AIModelInfo] {
+                ["big", "small", "tiny"].map { AIModelInfo(id: $0) }
+            }
+        }
+        let open = try AIProviderConfig(id: "open", kind: "lst", name: "Open", model: "big")
+        let strict = try AIProviderConfig(id: "strict", kind: "lst", name: "Strict", model: "big", models: ["small"])
+        let generator = StructuredGenerator(
+            config: StaticAIConfigSource(try AIConfig(providers: [open, strict])),
+            registry: AIProviderRegistry(modules: [Lister()])
+        )
+        #expect(try await generator.models(providerId: "open").map(\.id) == ["big", "small", "tiny"])
+        #expect(try await generator.models(providerId: "open").first?.isDefault == true)
+        #expect(try await generator.models(providerId: "strict").map(\.id) == ["big", "small"])
+
+        #expect(try await generator.generate(SentimentTask(sentence: "x"), providerId: "strict", model: "small").model == "small")
+        do {
+            _ = try await generator.generate(SentimentTask(sentence: "x"), providerId: "strict", model: "tiny")
+            Issue.record("tiny is not allowed")
+        } catch let error as GenerationError {
+            #expect(error.code == "AI_INVALID_INPUT")
+        }
+        #expect(try await generator.generate(SentimentTask(sentence: "x"), providerId: "open", model: "tiny").model == "tiny")
+    }
 }

@@ -79,7 +79,8 @@ public struct RootView: View {
                 SettingsView(
                     settings: settings, skills: skills,
                     serverSkills: source == .server ? serverSkills : nil,
-                    enabledServerSkills: enabledServerSkills
+                    enabledServerSkills: enabledServerSkills,
+                    serverClient: source == .server ? serverClient : nil
                 )
                     .toolbar { Button("Done") { showingSettings = false } }
             }
@@ -88,6 +89,11 @@ public struct RootView: View {
         .onAppear(perform: updateEngine)
         .onChange(of: source) { updateEngine() }
         .onChange(of: serverURL) { updateEngine() }
+    }
+
+    private var serverClient: GenerationClient? {
+        guard case let .success(url) = RemoteDraftEngine.serverURL(serverURL) else { return nil }
+        return GenerationClient(baseURL: url, logger: AppLogging.shared.ai)
     }
 
     private var enabledServerSkills: Binding<Set<String>> {
@@ -106,6 +112,14 @@ public struct RootView: View {
     private func updateEngine() {
         model.cancel()
         // skill names sent with each draft: the server's (Server mode) or the on-device catalog's
+        // provider/model: chosen in Settings › Server model (Server mode), the Settings default otherwise
+        model.choice = { [source] in
+            guard source == .server else { return (nil, nil) }
+            let defaults = UserDefaults.standard
+            let provider = defaults.string(forKey: "serverProvider").flatMap { $0.isEmpty ? nil : $0 }
+            let chosen = defaults.string(forKey: "serverModel").flatMap { $0.isEmpty ? nil : $0 }
+            return (provider, provider == nil ? nil : chosen)
+        }
         // read at draft time, so toggling a skill applies to the next draft
         model.skillNames = { [skills, source] in
             source == .server

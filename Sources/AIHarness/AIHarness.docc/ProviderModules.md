@@ -20,6 +20,13 @@ generator and UIs need: ``AIProviderRegistry/make(_:)``, ``AIProviderRegistry/de
 | `CodexModule` (`AIHarnessCodex`) | codex_cli |
 | `AntigravityModule` (`AIHarnessAntigravity`) | antigravity |
 
+## Models
+
+``AIProviderModule/listModels(for:context:)`` returns the vendor's models (the default implementation: only the
+configured one). ``StructuredGenerator/models(providerId:)`` narrows them to the provider's ``AIProviderConfig/models``
+allowlist and puts the configured model first; ``StructuredGenerator/stream(_:providerId:model:)`` runs a task on
+another allowed model.
+
 ## A custom module
 
 ```swift

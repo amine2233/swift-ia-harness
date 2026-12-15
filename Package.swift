@@ -34,6 +34,7 @@ let package = Package(
             traits: ["AsyncHTTPClient"]
         ),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),
         // `swift package generate-documentation` (DocC → GitHub Pages, see mise.toml)
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0")
     ],
@@ -45,7 +46,8 @@ let package = Package(
             dependencies: [
                 "AIHarness",
                 .product(name: "AnyLanguageModel", package: "AnyLanguageModel"),
-                .product(name: "AsyncHTTPClient", package: "async-http-client")
+                .product(name: "AsyncHTTPClient", package: "async-http-client"),
+                .product(name: "NIOCore", package: "swift-nio")
             ]
         ),
         .target(name: "AIHarnessClaudeCode", dependencies: ["AIHarness", "AIHarnessCLISupport"]),

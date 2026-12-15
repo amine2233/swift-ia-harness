@@ -18,6 +18,11 @@ public struct CodexModule: AIProviderModule {
 #endif
     }
 
+    /// `codex exec` has no model listing: `default` (the account's model) plus the provider's `models`.
+    public func listModels(for config: AIProviderConfig, context: AIProviderContext) async throws -> [AIModelInfo] {
+        [AIModelInfo(id: "default", displayName: "Codex default model")] + (config.models ?? []).map { AIModelInfo(id: $0) }
+    }
+
     public func makeProvider(for config: AIProviderConfig, context: AIProviderContext) throws -> any AIProvider {
 #if os(macOS) || os(Linux)
         CodexCLIProvider(

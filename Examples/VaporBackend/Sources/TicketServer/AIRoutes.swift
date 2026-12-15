@@ -25,6 +25,7 @@ struct AIRoutes: RouteCollection {
         let api = routes.grouped("api")
         api.get("ai", "providers", use: providers)
         api.get("ai", "skills", use: listSkills)
+        api.get("ai", "providers", ":provider", "models", use: listModels)
         api.on(.POST, "tickets", "draft", body: .collect(maxSize: Self.maxBodySize), use: draftTicket)
     }
 
@@ -63,6 +64,12 @@ struct AIRoutes: RouteCollection {
         }
     }
 
+    /// `GET /api/ai/providers/{id}/models`: the models a client may pick for that provider
+    /// (vendor listing, narrowed by the provider's `models` allowlist; the default first).
+    func listModels(req: Request) async throws -> [AIModelInfo] {
+        try await generator.models(providerId: req.parameters.get("provider"))
+    }
+
     /// `GET /api/ai/skills`: the defaults plus what clients may request (names and descriptions only).
     func listSkills(req: Request) async throws -> [SkillDTO] {
         let defaults = Set(skills.policy.defaults)
@@ -92,22 +99,25 @@ struct AIRoutes: RouteCollection {
         } catch {
             throw error.generationError
         }
-        return try await respond(to: req, task: DraftTicketTask(body).with(skills: selected), providerId: body.provider)
+        return try await respond(
+            to: req, task: DraftTicketTask(body).with(skills: selected), providerId: body.provider, model: body.model
+        )
     }
 
     /// Generic: any `StructuredTask` with Codable output/partial is served the same way.
     func respond<Task: StructuredTask>(
         to req: Request,
         task: Task,
-        providerId: String?
+        providerId: String?,
+        model: String? = nil
     ) async throws -> Response where Task.Output: Codable, Task.Partial: Codable {
         guard Self.wantsEventStream(req) else {
             // errors go to ApiErrorMiddleware → ErrorDTO + status
-            let generated = try await generator.generate(task, providerId: providerId)
+            let generated = try await generator.generate(task, providerId: providerId, model: model)
             return try await GeneratedDTO(generated).encodeResponse(for: req)
         }
 
-        let events = generator.stream(task, providerId: providerId)
+        let events = generator.stream(task, providerId: providerId, model: model)
         let logger = req.logger
         let heartbeat = keepAlive
         let response = Response(status: .ok)
@@ -186,6 +196,9 @@ struct AIRoutes: RouteCollection {
 }
 
 extension GeneratedDTO: @retroactive AsyncResponseEncodable, @retroactive ResponseEncodable,
+    @retroactive AsyncRequestDecodable, @retroactive RequestDecodable, @retroactive Content {}
+
+extension AIModelInfo: @retroactive AsyncResponseEncodable, @retroactive ResponseEncodable,
     @retroactive AsyncRequestDecodable, @retroactive RequestDecodable, @retroactive Content {}
 
 extension ErrorDTO: @retroactive AsyncResponseEncodable, @retroactive ResponseEncodable,

@@ -124,6 +124,19 @@ public final class ProviderSettings {
         record { try tokens.removeToken(for: id) }
     }
 
+    // MARK: Models
+
+    /// The models the provider offers (fetched with its saved token), default first.
+    public func availableModels(for id: String) async throws -> [AIModelInfo] {
+        let generator = StructuredGenerator(config: configSource(for: id), registry: .standard(logger: AppLogging.shared.ai))
+        return try await generator.models(providerId: id)
+    }
+
+    /// A config source focused on one provider (so listing works even if another one is the default).
+    nonisolated func configSource(for id: String) -> any AIConfigSource {
+        SettingsAIConfigSource(settings: self, focus: id)
+    }
+
     // MARK: Using it
 
     /// The config the generator reads on each request: entries + tokens from the store.
@@ -131,7 +144,7 @@ public final class ProviderSettings {
         SettingsAIConfigSource(settings: self)
     }
 
-    func makeConfig() throws -> AIConfig {
+    func makeConfig(focus: String? = nil) throws -> AIConfig {
         let configs = try providers.map { entry in
             try AIProviderConfig(
                 id: entry.id, kind: entry.kind, name: entry.name, model: entry.model, baseURL: entry.baseURL,
@@ -140,7 +153,7 @@ public final class ProviderSettings {
                 timeoutSeconds: entry.timeoutSeconds, firstTokenTimeoutSeconds: entry.timeoutSeconds
             )
         }
-        let config = try AIConfig(providers: configs, defaultProviderId: defaultProviderId)
+        let config = try AIConfig(providers: configs, defaultProviderId: focus ?? defaultProviderId)
         if let chosen = config.defaultProvider, chosen.requiresAPIKey, !chosen.hasAPIKey {
             // a missing token is a credentials problem: the UI offers "Settings", not "Edit idea"
             throw GenerationError.unauthorized(
@@ -180,8 +193,10 @@ public final class ProviderSettings {
 /// Reads `ProviderSettings` (and the tokens) fresh on every request.
 struct SettingsAIConfigSource: AIConfigSource {
     let settings: ProviderSettings
+    /// When set, this provider becomes the default and the missing-token check targets it.
+    var focus: String?
 
     func current() async throws -> AIConfig {
-        try await settings.makeConfig()
+        try await settings.makeConfig(focus: focus)
     }
 }

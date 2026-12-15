@@ -11,17 +11,22 @@ public struct DraftTicketRequest: Codable, Sendable, Equatable {
     public var provider: String?
     /// Skill names to apply on top of the server's defaults (names only, never content).
     public var skills: [String]
+    /// Model to use instead of the provider's default (must be allowed by the provider's `models`).
+    public var model: String?
 
     enum CodingKeys: String, CodingKey {
-        case idea, provider, skills
+        case idea, provider, skills, model
         case existingTitles = "existing_titles"
     }
 
-    public init(idea: String, existingTitles: [String] = [], provider: String? = nil, skills: [String] = []) {
+    public init(
+        idea: String, existingTitles: [String] = [], provider: String? = nil, skills: [String] = [], model: String? = nil
+    ) {
         self.idea = idea
         self.existingTitles = existingTitles
         self.provider = provider
         self.skills = skills
+        self.model = model
     }
 
     public static let maxIdeaLength = 2_000
@@ -54,6 +59,7 @@ public struct DraftTicketRequest: Codable, Sendable, Equatable {
         self.existingTitles = try container.decodeIfPresent([String].self, forKey: .existingTitles) ?? []
         self.provider = try container.decodeIfPresent(String.self, forKey: .provider)
         self.skills = try container.decodeIfPresent([String].self, forKey: .skills) ?? []
+        self.model = try container.decodeIfPresent(String.self, forKey: .model)
     }
 }
 

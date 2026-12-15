@@ -209,4 +209,27 @@ struct TicketServerTests {
         #expect(catalog.requestable().isEmpty)
         #expect(throws: SkillError.notAllowed("given-when-then")) { try catalog.select(["given-when-then"]) }
     }
+
+    @Test
+    func modelsAreListedAndSelectable() async throws {
+        try await withApp { app in
+            try await app.testing().test(.GET, "api/ai/providers/demo/models") { res in
+                #expect(res.status == .ok)
+                let models = try res.content.decode([AIModelInfo].self)
+                #expect(models.first?.id == "demo")
+                #expect(models.first?.isDefault == true)
+            }
+            try await app.testing().test(.GET, "api/ai/providers/nope/models") { res in
+                #expect(res.status == .notFound)
+            }
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                try req.content.encode(DraftTicketRequest(idea: "export csv", model: "demo-2"), as: .json)
+            }) { res in
+                // demo provider has no allowlist: any model id is accepted and echoed back
+                #expect(res.status == .ok)
+                let dto = try res.content.decode(GeneratedDTO<TicketDraft>.self)
+                #expect(dto.model == "demo-2")
+            }
+        }
+    }
 }

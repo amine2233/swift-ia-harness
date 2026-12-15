@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import AIHarness
+import AIHarnessClient
 import SwiftUI
 
 /// Settings › Providers: pick the default, open a provider to set its token.
@@ -8,14 +9,20 @@ public struct SettingsView: View {
     var skills: SkillSettings?
     var serverSkills: [ServerSkill]?
     @Binding var enabledServerSkills: Set<String>
+    /// The server to pick a provider/model from (Server mode only).
+    var serverClient: GenerationClient?
+    @AppStorage("serverProvider") private var serverProvider = ""
+    @AppStorage("serverModel") private var serverModel = ""
     @State private var adding = false
 
     public init(
         settings: ProviderSettings,
         skills: SkillSettings? = nil,
         serverSkills: [ServerSkill]? = nil,
-        enabledServerSkills: Binding<Set<String>> = .constant([])
+        enabledServerSkills: Binding<Set<String>> = .constant([]),
+        serverClient: GenerationClient? = nil
     ) {
+        self.serverClient = serverClient
         self.settings = settings
         self.skills = skills
         self.serverSkills = serverSkills
@@ -61,6 +68,16 @@ public struct SettingsView: View {
                 }
             }
 
+            if let serverClient {
+                Section("Server") {
+                    NavigationLink {
+                        ServerChoiceView(client: serverClient, provider: $serverProvider, model: $serverModel)
+                    } label: {
+                        LabeledContent("Model", value: serverModel.isEmpty ? (serverProvider.isEmpty ? "Server default" : serverProvider) : serverModel)
+                    }
+                }
+            }
+
             if let skills {
                 Section("Skills") {
                     NavigationLink {
@@ -96,6 +113,8 @@ struct ProviderDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var entry = ProviderEntry(id: "", kind: .openai, name: "", model: "")
+    @State private var models: [AIModelInfo] = []
+    @State private var loadingModels = false
     @State private var token = ""
     @State private var error: String?
 
@@ -112,8 +131,26 @@ struct ProviderDetailView: View {
                     }
                 }
                 TextField("Name", text: $entry.name)
-                TextField("Model", text: $entry.model)
-                    .plainTextInput()
+                HStack {
+                    TextField("Model", text: $entry.model)
+                        .plainTextInput()
+                    if !models.isEmpty {
+                        Menu {
+                            ForEach(models) { model in
+                                Button(model.displayName.map { "\($0) (\(model.id))" } ?? model.id) { entry.model = model.id }
+                            }
+                        } label: {
+                            Image(systemName: "list.bullet")
+                        }
+                    }
+                    Button {
+                        Task { await fetchModels() }
+                    } label: {
+                        if loadingModels { ProgressView() } else { Image(systemName: "arrow.down.circle") }
+                    }
+                    .disabled(providerId == nil || loadingModels)
+                    .accessibilityLabel("Fetch available models")
+                }
                 TextField("Base URL (optional)", text: Binding(
                     get: { entry.baseURL ?? "" },
                     set: { entry.baseURL = $0.isEmpty ? nil : $0 }
@@ -158,6 +195,18 @@ struct ProviderDetailView: View {
         }
         .onAppear {
             if let providerId, let existing = settings.provider(providerId) { entry = existing }
+        }
+    }
+
+    /// Asks the provider which models it offers (uses the saved token).
+    private func fetchModels() async {
+        loadingModels = true
+        defer { loadingModels = false }
+        do {
+            models = try await settings.availableModels(for: entry.id)
+            error = nil
+        } catch {
+            self.error = DraftFailure(error).message
         }
     }
 
