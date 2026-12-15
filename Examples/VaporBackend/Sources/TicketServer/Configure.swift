@@ -103,7 +103,10 @@ func configure(_ app: Application, environment env: [String: String] = ProcessIn
     app.middleware.use(ApiErrorMiddleware())
 
     app.get("health") { _ in "ok" }
-    try app.register(collection: AIRoutes(generator: generator))
+    try app.register(collection: AIRoutes(
+        generator: generator,
+        keepAlive: .seconds(env["SSE_KEEPALIVE"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil } ?? 15)
+    ))
 
     // Report configuration problems at boot instead of on the first request.
     let logger = app.logger

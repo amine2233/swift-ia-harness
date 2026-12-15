@@ -13,6 +13,8 @@ import Vapor
 /// since the status line is already sent.
 struct AIRoutes: RouteCollection {
     let generator: StructuredGenerator
+    /// SSE comment sent while a stream is quiet (`SSE_KEEPALIVE` seconds in the environment, default 15).
+    var keepAlive: Duration = .seconds(15)
     /// Larger bodies are refused with 413 before decoding.
     static let maxBodySize: ByteCount = "64kb"
 
@@ -74,31 +76,52 @@ struct AIRoutes: RouteCollection {
 
         let events = generator.stream(task, providerId: providerId)
         let logger = req.logger
+        let heartbeat = keepAlive
         let response = Response(status: .ok)
         response.headers.contentType = .eventStream
         response.headers.cacheControl = .init(noCache: true)
         response.headers.add(name: "X-Accel-Buffering", value: "no")
         response.body = .init(asyncStream: { writer in
-            do {
-                for try await event in events {
-                    let frame = try GenerationFrame(event).encoded()
-                    do {
-                        try await writer.write(.buffer(ByteBuffer(data: frame)))
-                    } catch {
-                        // the client went away: leaving the loop drops `events`, which cancels the generation.
-                        // The writer must still be closed (Vapor asserts if it is dropped without .end/.error).
-                        logger.notice("client disconnected during a stream", metadata: ["error": "\(error)"])
-                        try? await writer.write(.error(error))
-                        return
+            // One consumer writes; two producers feed it: the generation's frames and a keep-alive
+            // comment every `keepAlive` while nothing else is sent. The keep-alive stops proxies and
+            // clients from dropping a quiet connection (slow local models, reasoning models) and lets
+            // a write fail early when the client left, which cancels the generation.
+            let (chunks, sink) = AsyncStream<Data>.makeStream()
+            let producer = _Concurrency.Task {
+                do {
+                    for try await event in events {
+                        sink.yield(try GenerationFrame(event).encoded())
+                    }
+                } catch {
+                    let dto = ErrorDTO(error)
+                    if dto.code != "CANCELLED" {
+                        logger.warning("stream ended with an error", metadata: ["code": "\(dto.code)"])
+                    }
+                    if let frame = try? GenerationFrame<Task.Output, Task.Partial>.error(dto).encoded() {
+                        sink.yield(frame)
                     }
                 }
-            } catch {
-                let dto = ErrorDTO(error)
-                if dto.code != "CANCELLED" {
-                    logger.warning("stream ended with an error", metadata: ["code": "\(dto.code)"])
+                sink.finish()
+            }
+            let pinger = _Concurrency.Task {
+                while !_Concurrency.Task.isCancelled {
+                    try await _Concurrency.Task.sleep(for: heartbeat)
+                    sink.yield(Data(": keep-alive\n\n".utf8))
                 }
-                if let frame = try? GenerationFrame<Task.Output, Task.Partial>.error(dto).encoded() {
-                    try? await writer.write(.buffer(ByteBuffer(data: frame)))
+            }
+            defer {
+                pinger.cancel()
+                producer.cancel()
+            }
+            for await chunk in chunks {
+                do {
+                    try await writer.write(.buffer(ByteBuffer(data: chunk)))
+                } catch {
+                    // the client went away: cancelling the producer drops `events`, which cancels the generation.
+                    // The writer must still be closed (Vapor asserts if it is dropped without .end/.error).
+                    logger.notice("client disconnected during a stream", metadata: ["error": "\(error)"])
+                    try? await writer.write(.error(error))
+                    return
                 }
             }
             try? await writer.write(.end)

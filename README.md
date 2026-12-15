@@ -261,7 +261,7 @@ value can come from the environment and secrets never touch the file:
 A file is optional: `AI_CONFIG=/nonexistent.yaml AI_PROVIDER_IDS=box AI_PROVIDERS_BOX_KIND=ollama AI_PROVIDERS_BOX_MODEL=qwen3`
 is a complete setup. Copy the file into your own server to reuse it — the core package stays free of the dependency.
 
-Env: `HOST`, `PORT`, `AI_CONFIG`, `DOTENV_PATH`, `AI_TIMEOUT`, `AI_FIRST_TOKEN_TIMEOUT`, `AI_MAX_ATTEMPTS`, `AI_DEFAULT`, `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`,
+Env: `HOST`, `PORT`, `AI_CONFIG`, `DOTENV_PATH`, `AI_TIMEOUT`, `AI_FIRST_TOKEN_TIMEOUT`, `AI_MAX_ATTEMPTS`, `SSE_KEEPALIVE` (seconds, default 15: a `: keep-alive` comment keeps quiet streams open — slow or reasoning models — and detects clients that left), `AI_DEFAULT`, `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`,
 `OPENAI_API_KEY`/`OPENAI_MODEL`/`OPENAI_BASE_URL`, `OLLAMA_MODEL`, `CLAUDE_CODE=1`, `AI_PROVIDERS_DISABLED=ollama,claude_code`.
 
 ### iOS app

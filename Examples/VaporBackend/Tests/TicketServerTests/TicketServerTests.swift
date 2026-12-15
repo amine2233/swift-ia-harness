@@ -142,4 +142,27 @@ struct TicketServerTests {
         #expect(internalStatus == .internalServerError)
         #expect(internalDTO.message == "internal server error")
     }
+
+    @Test
+    func quietStreamsGetKeepAlives() async throws {
+        try await withApp { app in
+            // the demo provider streams slowly enough for a 10ms keep-alive to fire
+            let routes = AIRoutes(generator: StructuredGenerator(
+                config: try AISetup.configSource(environment: ["DOTENV_PATH": "/nonexistent/.env"]),
+                registry: AISetup.registry(environment: [:])
+            ), keepAlive: .milliseconds(10))
+            app.post("keepalive") { req in
+                try await routes.respond(to: req, task: DraftTicketTask(idea: "add dark mode"), providerId: nil)
+            }
+            try await app.testing().test(.POST, "keepalive", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .accept, value: "text/event-stream")
+            }) { res in
+                #expect(res.body.string.contains(": keep-alive"))
+                let frames = try SSE.Parser.messages(in: res.body.string)
+                    .compactMap(GenerationFrame<TicketDraft, PartialTicketDraft>.decode)
+                guard case let .result(dto) = frames.last else { Issue.record("no result"); return }
+                #expect(dto.output.title == "Add dark mode")
+            }
+        }
+    }
 }
