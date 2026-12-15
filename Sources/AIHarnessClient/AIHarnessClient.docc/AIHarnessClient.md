@@ -16,7 +16,13 @@ The stream ends after the `result` frame or throws an `ErrorDTO`: the server's o
 `PROTOCOL_ERROR` (unreadable frame), `INCOMPLETE_STREAM` (closed before the result). Cancelling the consuming
 task cancels the request.
 
-On Linux (swift-corelibs-foundation) the body is read at once instead of streamed.
+The network goes through an `AIHTTPTransport` (dependency inversion): `URLSessionHTTPTransport` by default —
+streaming on Apple platforms, the whole body at once on Linux —, `AsyncHTTPClientHTTPTransport` to stream on Linux
+too, `FakeHTTPTransport` in tests:
+
+```swift
+let client = GenerationClient(baseURL: url, transport: AsyncHTTPClientHTTPTransport(client: .shared))
+```
 
 ## Topics
 

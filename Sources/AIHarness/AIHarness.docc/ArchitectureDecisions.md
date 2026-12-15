@@ -2,6 +2,25 @@
 
 Why the package is shaped this way. Each entry: the decision, then the reason.
 
+## Principle
+
+**Clean architecture with dependency inversion everywhere it is possible.** The core declares the contracts
+(protocols); infrastructure implements them in separate modules; the composition root (an app, a server) injects
+the implementations. Every side effect is behind a protocol so it can be replaced and faked in tests:
+
+| Contract (core) | Implementations |
+| --- | --- |
+| ``AIProvider`` / ``AIProviderModule`` | AnyLanguageModel vendors, Claude Code, Codex, Antigravity, ``FakeProvider`` |
+| ``AIConfigSource`` | static, JSON file + `.env`, swift-configuration (Vapor), Settings + Keychain (iOS) |
+| ``AIHTTPTransport`` | ``URLSessionHTTPTransport``, `AsyncHTTPClientHTTPTransport`, ``FakeHTTPTransport`` |
+| ``AILogger`` | ``PrintAILogger``, ``RecordingAILogger``, swift-log (example), ``NoopAILogger`` |
+| `SkillSource` (skills) | `.agents` folders, directories, bundles, in-memory |
+| `AIToolSessionFactory` | MCP (`AIHarnessMCP`) |
+| `TokenStore` (iOS example) | Keychain, in-memory |
+
+The only exception is AnyLanguageModel's own transport type (`HTTPSession`), fixed by its trait; the harness
+wraps the same connection pool behind ``AIHTTPTransport`` for its own calls.
+
 ## Core and modules
 
 **The core (`AIHarness`) has no dependency beyond Foundation.** It defines the contracts — tasks, providers,

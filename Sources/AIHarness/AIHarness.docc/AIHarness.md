@@ -86,6 +86,15 @@ Vendors live in provider modules (`AIHarnessAnyLanguageModel`, `AIHarnessClaudeC
 - ``CompletionUsage``
 - ``FakeProvider``
 
+### HTTP
+
+- ``AIHTTPTransport``
+- ``AIHTTPRequest``
+- ``AIHTTPResponse``
+- ``AIHTTPResponseHead``
+- ``URLSessionHTTPTransport``
+- ``FakeHTTPTransport``
+
 ### JSON utilities
 
 - ``JSONValue``

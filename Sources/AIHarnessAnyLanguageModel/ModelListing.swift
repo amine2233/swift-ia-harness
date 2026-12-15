@@ -1,13 +1,6 @@
 import AIHarness
 import AnyLanguageModel
-#if AsyncHTTPClient
-import AsyncHTTPClient
-import NIOCore
-#endif
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 
 extension AnyLanguageModelModule {
     /// Lists models from the vendor: `GET {base}/models` (OpenAI protocol: OpenAI, LM Studio, vLLM,
@@ -67,36 +60,17 @@ extension AnyLanguageModelModule {
 
     /// GET returning a JSON object; HTTP errors are classified like generation errors.
     func get(_ url: String, headers: [String: String]) async throws -> [String: Any] {
-        let (status, text) = try await fetch(url, headers: headers)
-        guard (200 ..< 300).contains(status) else { throw AIProviderError.http(status: status, body: text) }
-        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+        guard let endpoint = URL(string: url) else { throw AIProviderError.notConfigured("invalid URL \(url)") }
+        let response: AIHTTPResponse
+        do {
+            response = try await transport.send(AIHTTPRequest(url: endpoint, headers: headers, timeout: .seconds(15)))
+        } catch {
+            throw AIProviderError.classify(error)
+        }
+        guard response.head.isSuccess else { throw AIProviderError.http(status: response.status, body: response.text) }
+        guard let object = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any] else {
             throw AIProviderError.badResponse("\(url) did not return a JSON object")
         }
         return object
-    }
-
-    private func fetch(_ url: String, headers: [String: String]) async throws -> (Int, String) {
-#if AsyncHTTPClient
-        var request = HTTPClientRequest(url: url)
-        request.method = .GET
-        for (name, value) in headers { request.headers.add(name: name, value: value) }
-        do {
-            let response = try await httpClient.execute(request, timeout: .seconds(15))
-            let body = try await response.body.collect(upTo: 8 * 1_024 * 1_024)
-            return (Int(response.status.code), String(buffer: body))
-        } catch {
-            throw AIProviderError.classify(error)
-        }
-#else
-        guard let endpoint = URL(string: url) else { throw AIProviderError.notConfigured("invalid URL \(url)") }
-        var request = URLRequest(url: endpoint, timeoutInterval: 15)
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        do {
-            let (data, response) = try await httpClient.data(for: request)
-            return ((response as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data, as: UTF8.self))
-        } catch {
-            throw AIProviderError.classify(error)
-        }
-#endif
     }
 }

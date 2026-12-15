@@ -316,6 +316,11 @@ Also pending: MCP for the Antigravity CLI, OAuth sign-in (Hugging Face, OpenRout
 
 ## Design decisions
 
+Clean architecture with dependency inversion: the core declares protocols (providers and modules, config sources,
+HTTP transport, logger, skill sources, tool sessions…), modules implement them, apps/servers inject them — every
+side effect can be replaced or faked in tests. For HTTP, `AIHTTPTransport` has a URLSession implementation (core),
+an AsyncHTTPClient one (trait) and a fake; `GenerationClient` and model listing depend only on the protocol.
+
 The reasons behind the structure — dependency-free core, provider modules, typed errors and retries, secrets and
 logging rules, skills ownership, MCP scopes, what was not adopted — are recorded in the DocC article
 [Architecture decisions](Sources/AIHarness/AIHarness.docc/ArchitectureDecisions.md).

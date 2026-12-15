@@ -9,21 +9,29 @@ import FoundationNetworking
 /// and hands back typed frames. Shared by iOS/macOS apps and CLIs.
 public struct GenerationClient: Sendable {
     public let baseURL: URL
-    private let session: URLSession
+    private let transport: any AIHTTPTransport
     private let headers: [String: String]
     private let log: ScopedAILogger
+    /// Max wait for the response head; the stream itself may run longer (keep-alives).
+    public var requestTimeout: Duration = .seconds(60)
 
-    /// Header values are never logged (they may carry a bearer token).
+    /// `transport`: any `AIHTTPTransport` — URLSession by default (streams on Apple platforms), or
+    /// `AsyncHTTPClientHTTPTransport` to stream on Linux too. Header values are never logged.
     public init(
         baseURL: URL,
-        session: URLSession = .shared,
+        transport: any AIHTTPTransport = URLSessionHTTPTransport(),
         headers: [String: String] = [:],
         logger: any AILogger = NoopAILogger()
     ) {
         self.baseURL = baseURL
-        self.session = session
+        self.transport = transport
         self.headers = headers
         self.log = logger.scoped(AILogSource.client)
+    }
+
+    /// Convenience: a URLSession-backed client.
+    public init(baseURL: URL, session: URLSession, headers: [String: String] = [:], logger: any AILogger = NoopAILogger()) {
+        self.init(baseURL: baseURL, transport: URLSessionHTTPTransport(session: session), headers: headers, logger: logger)
     }
 
     /// POSTs `body` as JSON to `path` with `Accept: text/event-stream` and streams the frames.
@@ -68,36 +76,29 @@ public struct GenerationClient: Sendable {
                         if case .result = frame { gotResult = true }
                         continuation.yield(frame)
                     }
-#if canImport(FoundationNetworking)
-                    // swift-corelibs-foundation has no streaming `bytes(for:)`: read the whole body.
-                    let (data, response) = try await session.data(for: request)
-                    try check(response, body: data)
-                    for message in SSE.Parser.messages(in: String(decoding: data, as: UTF8.self)) {
-                        try handle(message)
-                    }
-#else
-                    let (bytes, response) = try await session.bytes(for: request)
-                    if let http = response as? HTTPURLResponse, !(200 ..< 300).contains(http.statusCode) {
+                    let (head, chunks) = try await transport.stream(request)
+                    if !head.isSuccess {
                         var body = Data()
-                        for try await byte in bytes { body.append(byte) }
-                        try check(response, body: body)
+                        for try await chunk in chunks { body.append(chunk) }
+                        try check(head, body: body)
                     }
-                    // not `bytes.lines`: it drops the blank lines that end SSE messages
+                    // split on "\n" ourselves: blank lines end SSE messages and must reach the parser
                     var line = Data()
-                    for try await byte in bytes {
-                        if byte == UInt8(ascii: "\n") {
-                            if let message = parser.feed(line: String(decoding: line, as: UTF8.self)) {
-                                try handle(message)
+                    for try await chunk in chunks {
+                        for byte in chunk {
+                            if byte == UInt8(ascii: "\n") {
+                                if let message = parser.feed(line: String(decoding: line, as: UTF8.self)) {
+                                    try handle(message)
+                                }
+                                line.removeAll(keepingCapacity: true)
+                            } else {
+                                line.append(byte)
                             }
-                            line.removeAll(keepingCapacity: true)
-                        } else {
-                            line.append(byte)
                         }
                     }
                     if !line.isEmpty, let message = parser.feed(line: String(decoding: line, as: UTF8.self)) {
                         try handle(message)
                     }
-#endif
                     if let message = parser.finish() { try handle(message) }
                     guard gotResult else {
                         log.error("stream ended without a result", meta.merging(["frames": String(frames)]) { $1 })
@@ -135,10 +136,9 @@ public struct GenerationClient: Sendable {
         output: Output.Type = Output.self
     ) async throws -> GeneratedDTO<Output> {
         do {
-            let request = try makeRequest(path, body: body, accept: "application/json")
-            let (data, response) = try await session.data(for: request)
-            try check(response, body: data)
-            return try JSONDecoder().decode(GeneratedDTO<Output>.self, from: data)
+            let response = try await transport.send(try makeRequest(path, body: body, accept: "application/json"))
+            try check(response.head, body: response.body)
+            return try JSONDecoder().decode(GeneratedDTO<Output>.self, from: response.body)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -149,11 +149,11 @@ public struct GenerationClient: Sendable {
     /// GET returning JSON.
     public func get<Value: Decodable>(_ path: String, as type: Value.Type = Value.self) async throws -> Value {
         do {
-            var request = URLRequest(url: baseURL.appendingPathComponent(path))
-            for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-            let (data, response) = try await session.data(for: request)
-            try check(response, body: data)
-            return try JSONDecoder().decode(Value.self, from: data)
+            let response = try await transport.send(
+                AIHTTPRequest(url: baseURL.appendingPathComponent(path), headers: headers, timeout: requestTimeout)
+            )
+            try check(response.head, body: response.body)
+            return try JSONDecoder().decode(Value.self, from: response.body)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -188,28 +188,27 @@ public struct GenerationClient: Sendable {
         return ErrorDTO(code: "CLIENT_ERROR", message: (error as? LocalizedError)?.errorDescription ?? String(describing: error))
     }
 
-    private func makeRequest(_ path: String, body: some Encodable, accept: String) throws -> URLRequest {
-        var request = URLRequest(url: baseURL.appendingPathComponent(path))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(accept, forHTTPHeaderField: "Accept")
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        request.httpBody = try JSONEncoder().encode(body)
-        return request
+    private func makeRequest(_ path: String, body: some Encodable, accept: String) throws -> AIHTTPRequest {
+        var headers = headers
+        headers["Content-Type"] = "application/json"
+        headers["Accept"] = accept
+        return AIHTTPRequest(
+            method: "POST", url: baseURL.appendingPathComponent(path), headers: headers,
+            body: try JSONEncoder().encode(body), timeout: requestTimeout
+        )
     }
 
-    private func check(_ response: URLResponse, body: Data) throws {
-        guard let http = response as? HTTPURLResponse, !(200 ..< 300).contains(http.statusCode) else { return }
+    private func check(_ head: AIHTTPResponseHead, body: Data) throws {
+        guard !head.isSuccess else { return }
 
-        log.warning("HTTP error", ["url": http.url?.path ?? "", "status": String(http.statusCode)])
-        let retryAfter = (http.value(forHTTPHeaderField: "Retry-After")).flatMap(Double.init)
-
+        log.warning("HTTP error", ["status": String(head.status)])
+        let retryAfter = head.headers["retry-after"].flatMap(Double.init)
         if let error = try? JSONDecoder().decode(ErrorDTO.self, from: body), error.code != "UNKNOWN" { throw error }
         let text = String(decoding: body.prefix(300), as: UTF8.self)
         throw ErrorDTO(
-            code: "HTTP_\(http.statusCode)",
-            message: text.isEmpty ? HTTPURLResponse.localizedString(forStatusCode: http.statusCode) : text,
-            retryable: [408, 429, 502, 503, 504].contains(http.statusCode),
+            code: "HTTP_\(head.status)",
+            message: text.isEmpty ? HTTPURLResponse.localizedString(forStatusCode: head.status) : text,
+            retryable: [408, 429, 502, 503, 504].contains(head.status),
             retryAfter: retryAfter
         )
     }

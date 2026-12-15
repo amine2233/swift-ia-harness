@@ -15,6 +15,8 @@ import FoundationNetworking
 public struct AnyLanguageModelModule: AIProviderModule {
     /// AnyLanguageModel's transport: `HTTPClient` with the `AsyncHTTPClient` trait (default), `URLSession` without.
     public let httpClient: HTTPSession
+    /// Transport for the module's own calls (model listing). Defaults to `httpClient` behind the protocol.
+    public let transport: any AIHTTPTransport
     /// Restrict to some kinds (nil = all).
     public let only: Set<AIProviderKind>?
     /// Opens MCP tools for providers listing `mcp_servers` (`AIHarnessMCP.MCPToolSessionFactory`);
@@ -27,9 +29,15 @@ public struct AnyLanguageModelModule: AIProviderModule {
         httpClient: HTTPSession = HarnessHTTP.client,
         only: Set<AIProviderKind>? = nil,
         tools: (any AIToolSessionFactory)? = nil,
-        maxToolCalls: Int = 8
+        maxToolCalls: Int = 8,
+        transport: (any AIHTTPTransport)? = nil
     ) {
         self.httpClient = httpClient
+#if AsyncHTTPClient
+        self.transport = transport ?? AsyncHTTPClientHTTPTransport(client: httpClient)
+#else
+        self.transport = transport ?? URLSessionHTTPTransport(session: httpClient)
+#endif
         self.only = only
         self.tools = tools
         self.maxToolCalls = maxToolCalls
@@ -157,8 +165,19 @@ public struct AnyLanguageModelModule: AIProviderModule {
     }
 }
 
-/// The HTTP client the AnyLanguageModel vendors use (`HTTPSession`: AsyncHTTPClient or URLSession).
+/// HTTP for the AnyLanguageModel vendors: `client` is AnyLanguageModel's own session type (`HTTPSession`:
+/// AsyncHTTPClient with the trait, URLSession without); `transport` is the same connection pool behind the
+/// harness's `AIHTTPTransport` protocol, used for everything else (model listing…).
 public enum HarnessHTTP {
+    /// The harness's transport over `client`.
+    public static var transport: any AIHTTPTransport {
+#if AsyncHTTPClient
+        AsyncHTTPClientHTTPTransport(client: client)
+#else
+        URLSessionHTTPTransport(session: client)
+#endif
+    }
+
 #if AsyncHTTPClient
     /// Fails fast when a host refuses connections (Ollama not running, wrong `base_url`) instead of
     /// retrying the connection until the request deadline (60 s): `retryConnectionEstablishment` off,

@@ -67,7 +67,8 @@ let package = Package(
                 "AIHarness",
                 .product(name: "AnyLanguageModel", package: "AnyLanguageModel"),
                 .product(name: "AsyncHTTPClient", package: "async-http-client", condition: .when(traits: ["AsyncHTTPClient"])),
-                .product(name: "NIOCore", package: "swift-nio", condition: .when(traits: ["AsyncHTTPClient"]))
+                .product(name: "NIOCore", package: "swift-nio", condition: .when(traits: ["AsyncHTTPClient"])),
+                .product(name: "NIOHTTP1", package: "swift-nio", condition: .when(traits: ["AsyncHTTPClient"]))
             ]
         ),
         .target(name: "AIHarnessClaudeCode", dependencies: ["AIHarness", "AIHarnessCLISupport"]),
@@ -94,6 +95,7 @@ let package = Package(
         .testTarget(name: "AIHarnessTests", dependencies: ["AIHarness"]),
         .testTarget(name: "AIHarnessWireTests", dependencies: ["AIHarnessWire"]),
         .testTarget(name: "AIHarnessSkillsTests", dependencies: ["AIHarnessSkills"]),
+        .testTarget(name: "AIHarnessClientTests", dependencies: ["AIHarnessClient"]),
         .testTarget(name: "AIHarnessMCPTests", dependencies: ["AIHarnessMCP"], exclude: ["Fixtures"]),
         .testTarget(
             name: "AIHarnessProvidersTests",

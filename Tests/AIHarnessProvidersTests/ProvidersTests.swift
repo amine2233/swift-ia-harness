@@ -181,4 +181,37 @@ struct ProvidersTests {
         }
 #endif
     }
+
+    @Test
+    func modelListingParsesEveryVendorThroughTheTransport() async throws {
+        let fake = FakeHTTPTransport(routes: [
+            "/v1/models": .init(body: #"{"data":[{"id":"gpt-5.4-mini"},{"id":"tts-1"},{"id":"text-embedding-3"}]}"#),
+            "/api/tags": .init(body: #"{"models":[{"name":"qwen2.5:3b"},{"name":"llama3.2"}]}"#),
+            "/v1beta/models": .init(body: #"{"models":[{"name":"models/gemini-3.8-flash","displayName":"Flash","inputTokenLimit":1000000,"supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}"#),
+            "/compat/models": .init(body: #"{"data":[{"id":"deepseek-flash","context_length":1048576}]}"#)
+        ])
+        let module = AnyLanguageModelModule(transport: fake)
+        let context = AIProviderContext()
+        func ids(_ config: AIProviderConfig) async throws -> [String] {
+            try await module.listModels(for: config, context: context).map(\.id)
+        }
+        // official OpenAI: non-chat models filtered out
+        #expect(try await ids(AIProviderConfig(id: "o", kind: .openai, name: "O", model: "m", apiKey: "k")) == ["gpt-5.4-mini"])
+        #expect(fake.requests.last?.headers["Authorization"] == "Bearer k")
+        #expect(try await ids(AIProviderConfig(id: "l", kind: .ollama, name: "L", model: "m")) == ["qwen2.5:3b", "llama3.2"])
+        #expect(try await ids(AIProviderConfig(id: "g", kind: .gemini, name: "G", model: "m", apiKey: "k")) == ["gemini-3.8-flash"])
+        #expect(fake.requests.last?.headers["x-goog-api-key"] == "k")
+        let compat = try await module.listModels(for: AIProviderConfig(
+            id: "d", kind: .openai, name: "D", model: "m", baseURL: "https://api.example.com/compat"
+        ), context: context)
+        #expect(compat.first?.contextWindow == 1_048_576)
+
+        fake.route("/v1/models", .init(status: 401, body: #"{"error":{"message":"invalid key"}}"#))
+        await #expect(throws: AIProviderError.unauthorized("invalid key")) {
+            _ = try await module.listModels(for: AIProviderConfig(id: "o", kind: .openai, name: "O", model: "m", apiKey: "k"), context: context)
+        }
+        await #expect(throws: AIProviderError.self) {
+            _ = try await module.listModels(for: AIProviderConfig(id: "a", kind: .anthropic, name: "A", model: "m"), context: context)
+        }
+    }
 }
