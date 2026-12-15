@@ -1,0 +1,15 @@
+{
+  "ai": {
+    "default_provider": "claude",
+    "provider_ids": ["claude", "local"],
+    "providers": {
+      "claude": {
+        "kind": "anthropic",
+        "name": "Claude Sonnet",
+        "model": "claude-sonnet-5-5",
+        "pricing": { "input_per_million": 3, "output_per_million": 15 }
+      },
+      "local": { "kind": "ollama", "name": "Llama (local)", "model": "llama3.2" }
+    }
+  }
+}

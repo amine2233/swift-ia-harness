@@ -1,0 +1,23 @@
+name: CI
+
+# Thin caller of the shared reusable workflow amine2233/ci-shared.
+# The build/test/lint logic lives in mise.toml (`mise run test`, `mise run lint`).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: amine2233/ci-shared/.github/workflows/ci.yml@1.3.2
+    with:
+      enable-macos: true
+      enable-linux: true
+      enable-lint: true
+      enable-coverage: false
+      enable-title-check: true

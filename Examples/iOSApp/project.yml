@@ -1,0 +1,29 @@
+# XcodeGen spec: `brew install xcodegen && xcodegen` → TicketDrafter.xcodeproj
+name: TicketDrafter
+options:
+  bundleIdPrefix: com.example.aiharness
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  TicketDrafterFeature:
+    path: TicketDrafterFeature
+targets:
+  TicketDrafter:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: TicketDrafterFeature
+    info:
+      path: App/Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleDisplayName: Ticket Drafter
+        # the example backend is plain HTTP on the local network
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Talks to your ticket-drafting server on the local network.
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES

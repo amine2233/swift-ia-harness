@@ -1,0 +1,85 @@
+import AIHarness
+import AIHarnessWire
+import Foundation
+import Testing
+import TicketDraftKit
+import VaporTesting
+@testable import TicketServer
+
+@Suite
+struct TicketServerTests {
+    func withApp(_ body: (Application) async throws -> Void) async throws {
+        let app = try await Application.make(.testing)
+        do {
+            try configure(app, environment: [:]) // only the demo provider
+            try await body(app)
+        } catch {
+            try await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
+    }
+
+    @Test
+    func listsProvidersWithoutSecrets() async throws {
+        try await withApp { app in
+            try await app.testing().test(.GET, "api/ai/providers") { res in
+                #expect(res.status == .ok)
+                #expect(res.body.string.contains(#""id":"demo""#))
+                #expect(!res.body.string.contains("api_key"))
+            }
+        }
+    }
+
+    @Test
+    func draftsAsJSON() async throws {
+        try await withApp { app in
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                try req.content.encode(DraftTicketRequest(idea: "add dark mode"), as: .json)
+            }) { res in
+                #expect(res.status == .ok)
+                let dto = try res.content.decode(GeneratedDTO<TicketDraft>.self)
+                #expect(dto.output.title == "Add dark mode")
+                #expect(dto.provider == "demo")
+            }
+        }
+    }
+
+    @Test
+    func streamsFramesOverSSE() async throws {
+        try await withApp { app in
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .accept, value: "text/event-stream")
+                try req.content.encode(DraftTicketRequest(idea: "add dark mode"), as: .json)
+            }) { res in
+                #expect(res.headers.contentType?.subType == "event-stream")
+                let messages = SSE.Parser.messages(in: res.body.string)
+                let frames = try messages.compactMap(GenerationFrame<TicketDraft, PartialTicketDraft>.decode)
+                #expect(frames.contains { if case .partial = $0 { true } else { false } })
+                guard case let .result(dto) = frames.last else { Issue.record("no result: \(frames.last as Any)"); return }
+                #expect(dto.output.title == "Add dark mode")
+            }
+        }
+    }
+
+    @Test
+    func reportsErrorsWithStableCodes() async throws {
+        try await withApp { app in
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                try req.content.encode(DraftTicketRequest(idea: "x", provider: "missing"), as: .json)
+            }) { res in
+                #expect(res.status == .notFound)
+                let error = try res.content.decode(ErrorDTO.self)
+                #expect(error.code == "AI_PROVIDER_NOT_FOUND")
+            }
+            try await app.testing().test(.POST, "api/tickets/draft", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .accept, value: "text/event-stream")
+                try req.content.encode(DraftTicketRequest(idea: "  "), as: .json)
+            }) { res in
+                #expect(res.status == .ok)
+                #expect(res.body.string.contains("event: error"))
+                #expect(res.body.string.contains("AI_INVALID_INPUT"))
+            }
+        }
+    }
+}

@@ -1,0 +1,297 @@
+import Foundation
+
+/// Which wire protocol a provider speaks. Open set: an app can declare its own
+/// kinds (`AIProviderKind("my_gateway")`) and register an implementation for them.
+public struct AIProviderKind: RawRepresentable, Hashable, Codable, Sendable, ExpressibleByStringLiteral,
+    CustomStringConvertible {
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { self.rawValue = value }
+
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        // pre-0.2 spelling used by kanban-harness config files
+        self.rawValue = raw == "openai_compatible" ? Self.openai.rawValue : raw
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var description: String { rawValue }
+
+    /// Apple's on-device Foundation Model (iOS/macOS 26+): free, private, no key.
+    public static let apple: Self = "apple"
+    public static let anthropic: Self = "anthropic"
+    /// OpenAI and every OpenAI-compatible endpoint (Mistral, Groq, LM Studio, OpenRouter, HF router…) via `base_url`.
+    public static let openai: Self = "openai"
+    public static let gemini: Self = "gemini"
+    public static let ollama: Self = "ollama"
+    /// The Claude Code CLI in headless mode (macOS/Linux): uses the machine's Claude login, no API key.
+    public static let claudeCode: Self = "claude_code"
+    /// Scripted provider for tests, previews and demos.
+    public static let fake: Self = "fake"
+
+    /// Local runtimes: no bill per call.
+    public var isFree: Bool {
+        [.apple, .ollama, .fake].contains(self)
+    }
+
+    public var requiresAPIKey: Bool {
+        [.anthropic, .openai, .gemini].contains(self)
+    }
+}
+
+/// USD per million tokens, used to price a call when the vendor does not report a cost.
+public struct AIPricing: Codable, Equatable, Sendable {
+    public var inputPerMillion: Double
+    public var outputPerMillion: Double
+
+    enum CodingKeys: String, CodingKey {
+        case inputPerMillion = "input_per_million"
+        case outputPerMillion = "output_per_million"
+    }
+
+    public init(inputPerMillion: Double, outputPerMillion: Double) throws {
+        guard inputPerMillion >= 0, outputPerMillion >= 0, inputPerMillion.isFinite, outputPerMillion.isFinite
+        else { throw AIConfigError.invalidPricing }
+
+        self.inputPerMillion = inputPerMillion
+        self.outputPerMillion = outputPerMillion
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            inputPerMillion: container.decode(Double.self, forKey: .inputPerMillion),
+            outputPerMillion: container.decode(Double.self, forKey: .outputPerMillion)
+        )
+    }
+
+    public func cost(inputTokens: Int?, outputTokens: Int?) -> Double {
+        Double(inputTokens ?? 0) / 1_000_000 * inputPerMillion
+            + Double(outputTokens ?? 0) / 1_000_000 * outputPerMillion
+    }
+}
+
+public enum AIConfigError: Error, Equatable, Sendable {
+    case invalidProviderId(String)
+    case emptyName
+    case emptyModel(String)
+    case invalidBaseURL(String)
+    case invalidMaxTokens(Int)
+    case invalidPricing
+    case providerNotFound(String)
+    /// A config document is malformed (missing key, unknown value…).
+    case invalid(String)
+}
+
+extension AIConfigError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case let .invalidProviderId(id): "invalid provider id '\(id)': a-z, 0-9 and _, starting with a letter, max 32"
+        case .emptyName: "provider name is empty"
+        case let .emptyModel(id): "provider '\(id)' has no model"
+        case let .invalidBaseURL(url): "invalid base URL '\(url)'"
+        case let .invalidMaxTokens(value): "max_tokens must be positive, got \(value)"
+        case .invalidPricing: "pricing must be finite and non-negative"
+        case let .providerNotFound(id): "no provider '\(id)'"
+        case let .invalid(reason): "invalid AI config: \(reason)"
+        }
+    }
+}
+
+/// One configured AI provider. `apiKey` is a secret: never send it to a client as-is.
+public struct AIProviderConfig: Codable, Equatable, Sendable {
+    public let id: String
+    public var kind: AIProviderKind
+    public var name: String
+    public var model: String
+    public var baseURL: String?
+    public var apiKey: String?
+    public var maxTokens: Int?
+    public var pricing: AIPricing?
+    /// Free-form, vendor-specific settings (e.g. an executable path, extra headers).
+    public var options: [String: String]
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, name, model, pricing, options
+        case baseURL = "base_url"
+        case apiKey = "api_key"
+        case maxTokens = "max_tokens"
+    }
+
+    public init(
+        id: String, kind: AIProviderKind, name: String, model: String,
+        baseURL: String? = nil, apiKey: String? = nil, maxTokens: Int? = nil, pricing: AIPricing? = nil,
+        options: [String: String] = [:]
+    ) throws {
+        guard Self.isValidId(id) else { throw AIConfigError.invalidProviderId(id) }
+
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw AIConfigError.emptyName }
+        guard !model.isEmpty else { throw AIConfigError.emptyModel(id) }
+
+        if let baseURL {
+            guard let url = URL(string: baseURL), let scheme = url.scheme, ["http", "https"].contains(scheme),
+                  url.host != nil
+            else { throw AIConfigError.invalidBaseURL(baseURL) }
+        }
+        if let maxTokens, maxTokens <= 0 { throw AIConfigError.invalidMaxTokens(maxTokens) }
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.model = model
+        self.baseURL = baseURL
+        self.apiKey = apiKey?.isEmpty == true ? nil : apiKey
+        self.maxTokens = maxTokens
+        self.pricing = pricing
+        self.options = options
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(String.self, forKey: .id),
+            kind: container.decode(AIProviderKind.self, forKey: .kind),
+            name: container.decodeIfPresent(String.self, forKey: .name)
+                ?? container.decode(String.self, forKey: .id),
+            model: container.decode(String.self, forKey: .model),
+            baseURL: container.decodeIfPresent(String.self, forKey: .baseURL),
+            apiKey: container.decodeIfPresent(String.self, forKey: .apiKey),
+            maxTokens: container.decodeIfPresent(Int.self, forKey: .maxTokens),
+            pricing: container.decodeIfPresent(AIPricing.self, forKey: .pricing),
+            options: container.decodeIfPresent([String: String].self, forKey: .options) ?? [:]
+        )
+    }
+
+    public var hasAPIKey: Bool { apiKey?.isEmpty == false }
+
+    /// a-z, 0-9 and _, starting with a letter, max 32 chars: safe as a config key and an env var segment.
+    public static func isValidId(_ id: String) -> Bool {
+        guard let first = id.first, first.isLetter, first.isLowercase, id.count <= 32 else { return false }
+
+        return id.allSatisfy { ($0.isLetter && $0.isLowercase) || $0.isNumber || $0 == "_" }
+    }
+}
+
+/// The set of configured providers and which one is used by default.
+/// File shape: `{"default": "claude", "providers": [{...}]}`.
+public struct AIConfig: Codable, Equatable, Sendable {
+    public private(set) var providers: [AIProviderConfig]
+    public private(set) var defaultProviderId: String?
+
+    public static let empty = AIConfig(validated: [], defaultId: nil)
+
+    enum CodingKeys: String, CodingKey {
+        case providers
+        case defaultProviderId = "default"
+    }
+
+    public init(providers: [AIProviderConfig] = [], defaultProviderId: String? = nil) throws {
+        self.providers = []
+        self.defaultProviderId = nil
+        for provider in providers {
+            upsert(provider)
+        }
+        if let defaultProviderId { try setDefault(defaultProviderId) }
+    }
+
+    private init(validated: [AIProviderConfig], defaultId: String?) {
+        self.providers = validated
+        self.defaultProviderId = defaultId
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            providers: container.decodeIfPresent([AIProviderConfig].self, forKey: .providers) ?? [],
+            defaultProviderId: container.decodeIfPresent(String.self, forKey: .defaultProviderId)
+        )
+    }
+
+    /// Reads a JSON config file.
+    public static func load(contentsOf url: URL) throws -> AIConfig {
+        try JSONDecoder().decode(AIConfig.self, from: Data(contentsOf: url))
+    }
+
+    public func provider(_ id: String) -> AIProviderConfig? {
+        providers.first { $0.id == id }
+    }
+
+    public var defaultProvider: AIProviderConfig? {
+        defaultProviderId.flatMap(provider)
+    }
+
+    /// Adds or replaces a provider by id. The first provider becomes the default.
+    public mutating func upsert(_ provider: AIProviderConfig) {
+        if let index = providers.firstIndex(where: { $0.id == provider.id }) {
+            providers[index] = provider
+        } else {
+            providers.append(provider)
+        }
+        if defaultProviderId == nil { defaultProviderId = provider.id }
+    }
+
+    public mutating func remove(_ id: String) throws {
+        guard let index = providers.firstIndex(where: { $0.id == id }) else { throw AIConfigError.providerNotFound(id) }
+
+        providers.remove(at: index)
+        if defaultProviderId == id { defaultProviderId = providers.first?.id }
+    }
+
+    public mutating func setDefault(_ id: String) throws {
+        guard provider(id) != nil else { throw AIConfigError.providerNotFound(id) }
+
+        defaultProviderId = id
+    }
+
+    /// Fills missing API keys from the environment: `<PREFIX>_<ID>_API_KEY` (id uppercased).
+    /// Environment keys are never written back to a file.
+    public func applyingEnvironmentKeys(
+        prefix: String = "AI_PROVIDERS",
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> AIConfig {
+        var copy = self
+        copy.providers = providers.map { provider in
+            var provider = provider
+            if let key = environment["\(prefix)_\(provider.id.uppercased())_API_KEY"], !key.isEmpty {
+                provider.apiKey = key
+            }
+            return provider
+        }
+        return copy
+    }
+}
+
+/// Where a generator reads its configuration from on every call, so edits apply live.
+public protocol AIConfigSource: Sendable {
+    func current() async throws -> AIConfig
+}
+
+/// A fixed configuration.
+public struct StaticAIConfigSource: AIConfigSource {
+    public let config: AIConfig
+    public init(_ config: AIConfig) { self.config = config }
+    public func current() async throws -> AIConfig { config }
+}
+
+/// A JSON file re-read on every call (cheap, and edits apply without restart).
+public struct FileAIConfigSource: AIConfigSource {
+    public let url: URL
+    public let environmentPrefix: String?
+
+    public init(url: URL, environmentPrefix: String? = "AI_PROVIDERS") {
+        self.url = url
+        self.environmentPrefix = environmentPrefix
+    }
+
+    public func current() async throws -> AIConfig {
+        let config = try AIConfig.load(contentsOf: url)
+        return environmentPrefix.map { config.applyingEnvironmentKeys(prefix: $0) } ?? config
+    }
+}
