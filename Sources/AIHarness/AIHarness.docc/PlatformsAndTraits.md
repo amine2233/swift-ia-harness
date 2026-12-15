@@ -31,8 +31,11 @@ AsyncHTTPClient — required on Linux. With it off (`swift build --disable-defau
 AsyncHTTPClient/SwiftNIO in the graph. `HarnessHTTP.client` is the `HTTPSession` of either kind (fast failure on
 refused connections in both).
 
-> Listing traits replaces the default ones: `traits: ["MLX"]` means MLX **without** AsyncHTTPClient. On Linux,
-> write `traits: ["AsyncHTTPClient", "MLX"]`… though MLX/Llama/CoreML are Apple-only anyway.
+> Listing traits replaces the default ones, so **always keep `AsyncHTTPClient` in the list**:
+> `traits: ["AsyncHTTPClient", "MLX"]`. Disabling it from a dependent package makes SwiftPM fail to resolve
+> AnyLanguageModel's trait-conditional dependencies ("exhausted attempts to resolve the dependencies graph",
+> swift-package-manager#9286) — on macOS with both SwiftPM and Xcode. The URLSession transport is therefore only
+> for building swift-ia-harness itself without default traits (`swift build --disable-default-traits`).
 
 ## Enabling traits
 

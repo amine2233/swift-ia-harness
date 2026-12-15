@@ -14,10 +14,9 @@ let harnessTraits: [String] = Context.environment["HARNESS_TRAITS"].map {
 
 // SwiftPM may fail to resolve trait-enabled graphs ("exhausted attempts to resolve the dependencies graph",
 // swift-package-manager#9286): declaring each trait's underlying package directly works around it.
-// Setting traits replaces swift-ia-harness's default traits, so `AsyncHTTPClient` is off unless listed:
-// on Apple platforms AnyLanguageModel then uses URLSession (smaller app, and it avoids Xcode's SwiftPM
-// mis-resolving EventSource's trait-conditional AsyncHTTPClient product).
-let traitWorkaroundDependencies: [Package.Dependency] = harnessTraits.flatMap { trait -> [Package.Dependency] in
+let traitWorkaroundDependencies: [Package.Dependency] = (harnessTraits.isEmpty ? [] : [
+    .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0")
+]) + harnessTraits.flatMap { trait -> [Package.Dependency] in
     switch trait {
     case "MLX": [.package(url: "https://github.com/ml-explore/mlx-swift-lm", .upToNextMinor(from: "3.32.3"))]
     case "Llama": [.package(url: "https://github.com/mattt/llama.swift", .upToNextMajor(from: "2.10549.0"))]
@@ -26,24 +25,17 @@ let traitWorkaroundDependencies: [Package.Dependency] = harnessTraits.flatMap { 
     }
 }
 
-// On Linux the default traits include AsyncHTTPClient, which the SwiftPM toolchain needs to resolve the
-// graph (EventSource's trait-conditional product). Xcode's trait mis-resolution does not apply there, so
-// an empty trait list means "defaults" on Linux and "no default traits" on Apple.
-#if os(Linux)
+// The default trait `AsyncHTTPClient` is always kept: disabling it from a dependent package makes SwiftPM fail to
+// resolve AnyLanguageModel's trait-conditional EventSource → AsyncHTTPClient product ("exhausted attempts to
+// resolve the dependencies graph", swift-package-manager#9286) — seen on macOS with both SwiftPM and Xcode.
+// The in-process traits are added on top of it.
 let rootHarnessDependency: Package.Dependency = harnessTraits.isEmpty
     ? .package(name: "swift-ia-harness", path: "../../..")
     : .package(
         name: "swift-ia-harness",
         path: "../../..",
-        traits: Set(harnessTraits.map { Package.Dependency.Trait(name: $0) })
+        traits: Set((["AsyncHTTPClient"] + harnessTraits).map { Package.Dependency.Trait(name: $0) })
     )
-#else
-let rootHarnessDependency: Package.Dependency = .package(
-    name: "swift-ia-harness",
-    path: "../../..",
-    traits: Set(harnessTraits.map { Package.Dependency.Trait(name: $0) })
-)
-#endif
 
 /// The iOS app's feature module: a SwiftUI screen that drafts a ticket either
 /// through the Vapor backend (SSE) or directly on device (Apple Foundation Models).
