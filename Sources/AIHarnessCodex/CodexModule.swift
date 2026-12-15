@@ -22,7 +22,9 @@ public struct CodexModule: AIProviderModule {
 #if os(macOS) || os(Linux)
         CodexCLIProvider(
             config: config, executable: config.options["executable"] ?? executable,
-            timeout: config.timeoutSeconds ?? 300, logger: context.logger
+            timeout: config.timeoutSeconds ?? 300,
+            mcpServers: try MCPConfigSource.servers(for: config, in: context),
+            logger: context.logger
         )
 #else
         throw AIProviderError.notConfigured("the Codex CLI is only available on macOS and Linux")

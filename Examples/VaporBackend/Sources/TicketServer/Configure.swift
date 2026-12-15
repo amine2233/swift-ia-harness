@@ -75,13 +75,24 @@ enum AISetup {
     }
 
     /// The standard vendors + a `.fake` kind answering with a canned draft.
+    /// `.mcp.json` scopes, like Claude Code: `~/.mcp.json` < `<cwd>/.mcp.json` < `MCP_CONFIG` (comma-separated files).
+    static func mcp(environment env: [String: String]) -> MCPConfigSource {
+        let explicit = (env["MCP_CONFIG"] ?? "").split(separator: ",").map { URL(fileURLWithPath: String($0)) }
+        return MCPConfigSource.standard(
+            projectDirectory: URL(fileURLWithPath: env["MCP_PROJECT_DIR"] ?? FileManager.default.currentDirectoryPath),
+            home: URL(fileURLWithPath: env["HOME"] ?? NSHomeDirectory()),
+            explicit: explicit,
+            environment: env
+        )
+    }
+
     static func registry(environment env: [String: String], logger: any AILogger = NoopAILogger()) -> AIProviderRegistry {
         let disabled = Set((env["AI_PROVIDERS_DISABLED"] ?? "").split(separator: ",").map { AIProviderKind(String($0)) })
         var demo = AIProviderRegistry(disabled: disabled)
         demo.register(.fake) { config in
             FakeProvider(config: config, respond: DraftTicketTask.demoAnswer(for:), chunkSize: 6, delay: .milliseconds(15))
         }
-        return AIProviderRegistry.standard(disabled: disabled, logger: logger).merging(demo)
+        return AIProviderRegistry.standard(disabled: disabled, logger: logger, mcp: mcp(environment: env)).merging(demo)
     }
 }
 

@@ -135,6 +135,29 @@ send **names**:
 
 `task.with(skills:)` puts them in the instructions, so they work with every provider, CLIs included.
 
+## MCP servers
+
+MCP servers are declared in `.mcp.json`, the Claude Code format, with Claude-like scopes: `~/.mcp.json` (user) <
+`<project>/.mcp.json` (project) < explicit files (`MCPConfigSource`, Vapor: `MCP_CONFIG`, `MCP_PROJECT_DIR`).
+`${VAR}` / `${VAR:-default}` are expanded from the environment, so secrets stay out of the file.
+
+```json
+{ "mcpServers": {
+    "board":  { "command": "python3", "args": ["board_mcp.py"], "env": { "TOKEN": "${BOARD_TOKEN}" } },
+    "notion": { "type": "http", "url": "https://mcp.notion.com/mcp", "headers": { "Authorization": "Bearer ${NOTION_TOKEN}" } } } }
+```
+
+A provider opts in with `mcp_servers: [board]` (none by default). Status:
+
+| Provider | MCP | How |
+| --- | --- | --- |
+| `claude_code` | ✅ tested | temporary `--mcp-config` + `--strict-mcp-config`, only `mcp__<server>` tools allowed, built-in tools stay off |
+| `codex_cli` | ✅ tested | `-c mcp_servers.<name>.*`, that server's tools pre-approved, read-only sandbox |
+| `antigravity` | not yet (clear error) | |
+| HTTP providers (Anthropic, OpenAI-compatible, LiteLLM…) | next step | tool loop through an MCP client (remote servers only on iOS) |
+
+Logs show which server/tool was called and its status, never arguments or results.
+
 ## Error handling
 
 Every failure ends as a `GenerationError` with a stable `code`, `isRetryable`, `retryAfter` and a

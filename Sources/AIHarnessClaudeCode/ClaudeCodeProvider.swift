@@ -12,31 +12,60 @@ public struct ClaudeCodeProvider: AIProvider {
     public let config: AIProviderConfig
     let executable: String
     let timeout: TimeInterval
+    /// MCP servers the model may use (resolved from `.mcp.json`); their tools are allowed, nothing else.
+    let mcpServers: [String: MCPServerSpec]
     private let log: ScopedAILogger
 
     public init(
         config: AIProviderConfig,
         executable: String,
         timeout: TimeInterval = 180,
+        mcpServers: [String: MCPServerSpec] = [:],
         logger: any AILogger = NoopAILogger()
     ) {
         self.config = config
         self.executable = executable
         self.timeout = timeout
+        self.mcpServers = mcpServers
         self.log = logger.scoped(AILogSource.claudeCode)
+    }
+
+    /// Built-in tools stay off; MCP servers come only from our own file (`--strict-mcp-config`)
+    /// and only their tools are pre-approved (`mcp__<server>`).
+    static func arguments(
+        model: String, request: CompletionRequest, schema: String, mcpConfigFile: URL?, servers: [String]
+    ) -> [String] {
+        var arguments = [
+            "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--no-session-persistence", "--tools", "", "--strict-mcp-config"
+        ]
+        if let mcpConfigFile, !servers.isEmpty {
+            arguments += ["--mcp-config", mcpConfigFile.path, "--allowedTools"] + servers.sorted().map { "mcp__\($0)" }
+        }
+        return arguments + [
+            "--model", model, "--system-prompt", request.system, "--json-schema", schema, request.prompt
+        ]
     }
 
     public func stream(_ request: CompletionRequest) -> AsyncThrowingStream<CompletionEvent, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
+                var mcpFile: URL?
+                defer { if let mcpFile { try? FileManager.default.removeItem(at: mcpFile) } }
                 do {
                     let schema = try String(decoding: JSONEncoder().encode(request.schema), as: UTF8.self)
-                    let arguments = [
-                        "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                        "--no-session-persistence", "--tools", "", "--strict-mcp-config",
-                        "--model", config.model, "--system-prompt", request.system, "--json-schema", schema,
-                        request.prompt
-                    ]
+                    if !mcpServers.isEmpty {
+                        let file = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("aiharness-mcp-\(UUID().uuidString).json")
+                        try JSONEncoder().encode(MCPConfig(servers: mcpServers)).write(to: file, options: .atomic)
+                        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                        mcpFile = file
+                        log.debug("mcp servers enabled", ["servers": mcpServers.keys.sorted().joined(separator: ",")])
+                    }
+                    let arguments = Self.arguments(
+                        model: config.model, request: request, schema: schema,
+                        mcpConfigFile: mcpFile, servers: Array(mcpServers.keys)
+                    )
                     var typed = ""
                     var finished = false
                     let started = Date()

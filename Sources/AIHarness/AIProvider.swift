@@ -79,9 +79,12 @@ public struct AIProviderDescriptor: Sendable, Equatable {
 /// What every provider gets when it is created.
 public struct AIProviderContext: Sendable {
     public let logger: any AILogger
+    /// Where MCP servers are declared; providers resolve their `mcp_servers` from it per call.
+    public let mcp: MCPConfigSource?
 
-    public init(logger: any AILogger = NoopAILogger()) {
+    public init(logger: any AILogger = NoopAILogger(), mcp: MCPConfigSource? = nil) {
         self.logger = logger
+        self.mcp = mcp
     }
 }
 
@@ -112,14 +115,20 @@ public struct AIProviderRegistry: Sendable {
     private let disabled: Set<AIProviderKind>
     private let context: AIProviderContext
 
-    public init(disabled: Set<AIProviderKind> = [], logger: any AILogger = NoopAILogger()) {
+    public init(disabled: Set<AIProviderKind> = [], logger: any AILogger = NoopAILogger(), mcp: MCPConfigSource? = nil) {
         self.disabled = disabled
-        self.context = AIProviderContext(logger: logger)
+        self.context = AIProviderContext(logger: logger, mcp: mcp)
     }
 
     /// A registry made of `modules` (later modules win when two serve the same kind).
-    public init(modules: [any AIProviderModule], disabled: Set<AIProviderKind> = [], logger: any AILogger = NoopAILogger()) {
-        self.init(disabled: disabled, logger: logger)
+    /// `mcp`: where `.mcp.json` files are read for providers that list `mcp_servers`.
+    public init(
+        modules: [any AIProviderModule],
+        disabled: Set<AIProviderKind> = [],
+        logger: any AILogger = NoopAILogger(),
+        mcp: MCPConfigSource? = nil
+    ) {
+        self.init(disabled: disabled, logger: logger, mcp: mcp)
         for module in modules {
             install(module)
         }

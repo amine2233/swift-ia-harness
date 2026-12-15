@@ -15,18 +15,47 @@ public struct CodexCLIProvider: AIProvider {
     public let config: AIProviderConfig
     let executable: String
     let timeout: TimeInterval
+    /// MCP servers the model may use (resolved from `.mcp.json`), passed as `-c mcp_servers.*` overrides.
+    let mcpServers: [String: MCPServerSpec]
     private let log: ScopedAILogger
 
     public init(
         config: AIProviderConfig,
         executable: String = "codex",
         timeout: TimeInterval = 300,
+        mcpServers: [String: MCPServerSpec] = [:],
         logger: any AILogger = NoopAILogger()
     ) {
         self.config = config
         self.executable = executable
         self.timeout = timeout
+        self.mcpServers = mcpServers
         self.log = logger.scoped(AILogSource.codexCLI)
+    }
+
+    /// `-c mcp_servers.<name>.<key>=<TOML>` for each server. The servers' tools are pre-approved
+    /// (`default_tools_approval_mode="approve"`: `codex exec` cannot ask) — only these servers', the
+    /// shell sandbox stays read-only.
+    static func mcpArguments(_ servers: [String: MCPServerSpec]) -> [String] {
+        guard !servers.isEmpty else { return [] }
+
+        func toml(_ text: String) -> String {
+            "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        }
+        func table(_ values: [String: String]) -> String {
+            "{" + values.sorted { $0.key < $1.key }.map { "\(toml($0.key)) = \(toml($0.value))" }.joined(separator: ", ") + "}"
+        }
+        var arguments: [String] = []
+        for (name, spec) in servers.sorted(by: { $0.key < $1.key }) {
+            let prefix = "mcp_servers.\(name)"
+            arguments += ["-c", "\(prefix).default_tools_approval_mode=\"approve\""]
+            if let command = spec.command { arguments += ["-c", "\(prefix).command=\(toml(command))"] }
+            if !spec.args.isEmpty { arguments += ["-c", "\(prefix).args=[\(spec.args.map(toml).joined(separator: ", "))]"] }
+            if !spec.env.isEmpty { arguments += ["-c", "\(prefix).env=\(table(spec.env))"] }
+            if let url = spec.url { arguments += ["-c", "\(prefix).url=\(toml(url))"] }
+            if !spec.headers.isEmpty { arguments += ["-c", "\(prefix).http_headers=\(table(spec.headers))"] }
+        }
+        return arguments
     }
 
     public func stream(_ request: CompletionRequest) -> AsyncThrowingStream<CompletionEvent, any Error> {
@@ -46,6 +75,7 @@ public struct CodexCLIProvider: AIProvider {
                         "--output-schema", schemaFile.path
                     ]
                     if config.model != "default" { arguments += ["-m", config.model] }
+                    arguments += Self.mcpArguments(mcpServers)
                     arguments.append(CLIPrompt.combined(request))
 
                     let started = Date()
@@ -62,6 +92,15 @@ public struct CodexCLIProvider: AIProvider {
 
                         switch event["type"] as? String {
                         case "item.completed":
+                            if let item = event["item"] as? [String: Any], item["type"] as? String == "mcp_tool_call" {
+                                // names and status only: arguments and results may hold user data
+                                log.info("mcp tool call", [
+                                    "server": item["server"] as? String ?? "", "tool": item["tool"] as? String ?? "",
+                                    "status": item["status"] as? String ?? "",
+                                    "error": (item["error"] as? [String: Any])?["message"] as? String ?? ""
+                                ])
+                                continue
+                            }
                             guard let item = event["item"] as? [String: Any], item["type"] as? String == "agent_message",
                                   let text = item["text"] as? String else { continue }
                             answer = text

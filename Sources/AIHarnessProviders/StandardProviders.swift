@@ -18,7 +18,8 @@ extension AIProviderRegistry {
         antigravityExecutable: String = "agy",
         disabled: Set<AIProviderKind> = [],
         logger: any AILogger = NoopAILogger(),
-        httpClient: HTTPClient = HarnessHTTP.client
+        httpClient: HTTPClient = HarnessHTTP.client,
+        mcp: MCPConfigSource? = nil
     ) -> AIProviderRegistry {
         AIProviderRegistry(
             modules: standardModules(
@@ -26,7 +27,8 @@ extension AIProviderRegistry {
                 antigravityExecutable: antigravityExecutable, httpClient: httpClient
             ),
             disabled: disabled,
-            logger: logger
+            logger: logger,
+            mcp: mcp
         )
     }
 

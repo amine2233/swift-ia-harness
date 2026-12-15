@@ -21,7 +21,10 @@ public struct AntigravityModule: AIProviderModule {
 
     public func makeProvider(for config: AIProviderConfig, context: AIProviderContext) throws -> any AIProvider {
 #if os(macOS) || os(Linux)
-        AntigravityProvider(
+        if !config.mcpServers.isEmpty {
+            throw AIProviderError.notConfigured("MCP servers are not supported yet with the Antigravity CLI")
+        }
+        return AntigravityProvider(
             config: config, executable: config.options["executable"] ?? executable,
             timeout: config.timeoutSeconds ?? 300, logger: context.logger
         )

@@ -125,4 +125,34 @@ struct ProvidersTests {
         #expect(custom.isFree("echo"))
         _ = try custom.make(AIProviderConfig(id: "e", kind: "echo", name: "E", model: "m"))
     }
+
+#if os(macOS) || os(Linux)
+    @Test
+    func mcpServersBecomeCLIArguments() throws {
+        let spec = MCPServerSpec(transport: .stdio, command: "python3", args: ["-I", "srv.py"], env: ["TOKEN": "a\"b"])
+        let claude = ClaudeCodeProvider.arguments(
+            model: "sonnet", request: CompletionRequest(system: "s", prompt: "p", schema: ["type": "object"]),
+            schema: "{}", mcpConfigFile: URL(fileURLWithPath: "/tmp/m.json"), servers: ["board"]
+        )
+        #expect(claude.contains("--strict-mcp-config"))
+        #expect(claude.contains("/tmp/m.json"))
+        #expect(claude.contains("mcp__board"))
+        #expect(claude[claude.firstIndex(of: "--tools")! + 1] == "") // built-in tools stay off
+
+        let codex = CodexCLIProvider.mcpArguments(["board": spec])
+        #expect(codex.contains(#"mcp_servers.board.command="python3""#))
+        #expect(codex.contains(#"mcp_servers.board.args=["-I", "srv.py"]"#))
+        #expect(codex.contains(#"mcp_servers.board.env={"TOKEN" = "a\"b"}"#))
+        #expect(codex.contains(#"mcp_servers.board.default_tools_approval_mode="approve""#))
+        #expect(CodexCLIProvider.mcpArguments([:]).isEmpty)
+    }
+
+    @Test
+    func providersWithMCPServersNeedAnMCPSource() throws {
+        let config = try AIProviderConfig(id: "c", kind: .claudeCode, name: "C", model: "sonnet", mcpServers: ["board"])
+        #expect(throws: AIProviderError.self) { _ = try AIProviderRegistry(modules: [ClaudeCodeModule()]).make(config) }
+        #expect(throws: AIProviderError.self) { _ = try AIProviderRegistry(modules: [AntigravityModule()]).make(
+            try AIProviderConfig(id: "g", kind: .antigravity, name: "G", model: "m", mcpServers: ["board"])) }
+    }
+#endif
 }

@@ -249,4 +249,32 @@ struct ErrorHandlingTests {
         #expect(decoded.timeoutSeconds == 900)
         #expect(GenerationPolicy.default.applying(decoded).firstTokenTimeout == .seconds(600))
     }
+
+    @Test
+    func mcpJSONScopesAndExpansion() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-\(UUID())", isDirectory: true)
+        let home = dir.appendingPathComponent("home"), project = dir.appendingPathComponent("home/work")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try #"{"mcpServers":{"board":{"command":"user-board"},"notion":{"type":"http","url":"https://mcp.notion.com/mcp","headers":{"Authorization":"Bearer ${NOTION_TOKEN}"}}}}"#
+            .write(to: home.appendingPathComponent(".mcp.json"), atomically: true, encoding: .utf8)
+        try #"{"mcpServers":{"board":{"command":"project-board","args":["--db","${DB:-kanban.db}"]}}}"#
+            .write(to: project.appendingPathComponent(".mcp.json"), atomically: true, encoding: .utf8)
+
+        let source = MCPConfigSource.standard(projectDirectory: project, home: home, environment: ["NOTION_TOKEN": "secret"])
+        let merged = try source.load()
+        #expect(merged.servers["board"]?.command == "project-board") // project wins over user
+        let config = try AIProviderConfig(id: "c", kind: .claudeCode, name: "C", model: "m", mcpServers: ["board", "notion"])
+        let resolved = try source.servers(for: config)
+        #expect(resolved["board"]?.args == ["--db", "kanban.db"])
+        #expect(resolved["notion"]?.headers["Authorization"] == "Bearer secret")
+        #expect(resolved["notion"]?.transport == .http)
+        #expect(throws: AIConfigError.self) {
+            try source.servers(for: AIProviderConfig(id: "x", kind: .claudeCode, name: "X", model: "m", mcpServers: ["nope"]))
+        }
+        #expect(MCPConfig.expand("${A}-${B:-x}-${C}", environment: ["A": "1"]) == "1-x-")
+        #expect(throws: (any Error).self) {
+            try JSONDecoder().decode(MCPConfig.self, from: Data(#"{"mcpServers":{"bad":{"type":"http"}}}"#.utf8))
+        }
+    }
 }

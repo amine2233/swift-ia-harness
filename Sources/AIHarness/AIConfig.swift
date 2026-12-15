@@ -138,11 +138,14 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
     /// Overrides `GenerationPolicy.firstTokenTimeout` for this provider, in seconds
     /// (e.g. a reasoning model that thinks for minutes before writing).
     public var firstTokenTimeoutSeconds: Double?
+    /// Names of the MCP servers (from `.mcp.json`) this provider may use. Empty = none.
+    public var mcpServers: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, model, pricing, options
         case timeoutSeconds = "timeout"
         case firstTokenTimeoutSeconds = "first_token_timeout"
+        case mcpServers = "mcp_servers"
         case baseURL = "base_url"
         case apiKey = "api_key"
         case apiKeyEnv = "api_key_env"
@@ -153,7 +156,8 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
         id: String, kind: AIProviderKind, name: String, model: String,
         baseURL: String? = nil, apiKey: String? = nil, apiKeyEnv: String? = nil, maxTokens: Int? = nil,
         pricing: AIPricing? = nil, options: [String: String] = [:],
-        timeoutSeconds: Double? = nil, firstTokenTimeoutSeconds: Double? = nil
+        timeoutSeconds: Double? = nil, firstTokenTimeoutSeconds: Double? = nil,
+        mcpServers: [String] = []
     ) throws {
         guard Self.isValidId(id) else { throw AIConfigError.invalidProviderId(id) }
 
@@ -183,6 +187,7 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
         }
         self.timeoutSeconds = timeoutSeconds
         self.firstTokenTimeoutSeconds = firstTokenTimeoutSeconds
+        self.mcpServers = mcpServers
     }
 
     public init(from decoder: any Decoder) throws {
@@ -200,7 +205,8 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
             pricing: container.decodeIfPresent(AIPricing.self, forKey: .pricing),
             options: container.decodeIfPresent([String: String].self, forKey: .options) ?? [:],
             timeoutSeconds: container.decodeIfPresent(Double.self, forKey: .timeoutSeconds),
-            firstTokenTimeoutSeconds: container.decodeIfPresent(Double.self, forKey: .firstTokenTimeoutSeconds)
+            firstTokenTimeoutSeconds: container.decodeIfPresent(Double.self, forKey: .firstTokenTimeoutSeconds),
+            mcpServers: container.decodeIfPresent([String].self, forKey: .mcpServers) ?? []
         )
     }
 

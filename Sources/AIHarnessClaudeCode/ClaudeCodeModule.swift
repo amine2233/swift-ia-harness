@@ -22,7 +22,9 @@ public struct ClaudeCodeModule: AIProviderModule {
 #if os(macOS) || os(Linux)
         ClaudeCodeProvider(
             config: config, executable: config.options["executable"] ?? executable,
-            timeout: config.timeoutSeconds ?? 180, logger: context.logger
+            timeout: config.timeoutSeconds ?? 180,
+            mcpServers: try MCPConfigSource.servers(for: config, in: context),
+            logger: context.logger
         )
 #else
         throw AIProviderError.notConfigured("the Claude Code CLI is only available on macOS and Linux")
