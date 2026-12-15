@@ -13,7 +13,7 @@ import Foundation
 /// | `llama` (kind `llama`) | trait `Llama` (Apple platforms) |
 /// | `coreML` (kind `coreml`) | trait `CoreML` (Apple platforms) |
 ///
-/// Everything else compiles everywhere (Swift 6.1+, Linux, macOS, iOS, visionOS). A kind whose feature is
+/// Everything else compiles everywhere (Swift 6.2+, Linux, macOS, iOS, visionOS). A kind whose feature is
 /// missing is simply not served by `AnyLanguageModelModule` (a config using it fails with a clear error).
 public enum AIHarnessFeatures {
     public enum Feature: String, Sendable, CaseIterable, Codable {

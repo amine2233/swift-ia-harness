@@ -8,12 +8,12 @@ Like AnyLanguageModel, optional features depend on the compiler, the SDK and pac
 compiles everywhere. `AIHarnessFeatures.compiled` (in `AIHarnessAnyLanguageModel`) reports what a build has, and
 kinds whose feature is missing are not served (a config using one fails with "not available in this build").
 
-Minimum toolchain: **Swift 6.1 on Apple platforms, Swift 6.2 on Linux** — the Swift 6.1.3 Linux toolchain
-fails to link `libswiftObservation` (used by AnyLanguageModel: "undefined reference to
-`swift::threading::fatal`"). Avoid Swift 6.2.0 itself: its SwiftPM mis-resolves trait-conditional dependencies
-(EventSource → AsyncHTTPClient); 6.2.1+ is fine.
+Minimum toolchain: **Swift 6.2 on every platform** (`swift-tools-version: 6.2`; Xcode 26 or later on Apple
+platforms). Swift 6.1 is not supported: its Linux toolchain cannot link `libswiftObservation` (used by
+AnyLanguageModel). On Linux prefer 6.2.1+: the 6.2.0 SwiftPM mis-resolves trait-conditional dependencies
+(EventSource → AsyncHTTPClient).
 
-| | Swift 6.1–6.3 | Swift 6.4+ |
+| | Swift 6.2–6.3 | Swift 6.4+ |
 | --- | --- | --- |
 | Core, skills, wire, client, CLI providers, MCP | ✅ Linux, macOS, iOS, visionOS | ✅ |
 | HTTP providers (Anthropic, OpenAI-compatible, Gemini, Ollama, LiteLLM…) | ✅ everywhere | ✅ |

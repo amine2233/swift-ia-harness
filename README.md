@@ -235,7 +235,7 @@ let generator = StructuredGenerator(config: source, registry: .standard(logger: 
 ## Swift versions, platforms and traits
 
 Optional features are gated like AnyLanguageModel: by compiler version, SDK and package traits — everything else
-compiles everywhere (Swift 6.1+, Linux, macOS, iOS, visionOS). `AIHarnessFeatures.compiled` tells what a build has.
+compiles everywhere (Swift 6.2+, Linux, macOS, iOS, visionOS). `AIHarnessFeatures.compiled` tells what a build has.
 
 | Kind / feature | Compiled when |
 | --- | --- |
@@ -254,8 +254,8 @@ mise run build-ios                      # iOS Simulator build (macOS + Xcode)
 `TicketDrafterFeature` does it — set `defaultHarnessTraits` in its `Package.swift`, or `HARNESS_TRAITS=Llama,MLX`
 for command-line builds). Step by step in DocC › Swift versions, platforms and traits.
 
-Minimum toolchain: Swift 6.1 on Apple platforms, **Swift 6.2.1+ on Linux** (the 6.1.3 Linux toolchain fails to link
-`libswiftObservation`, used by AnyLanguageModel; 6.2.0's SwiftPM mis-resolves trait-conditional dependencies).
+Minimum toolchain: **Swift 6.2 everywhere** (Xcode 26+ on Apple platforms; on Linux prefer 6.2.1+, as 6.2.0's
+SwiftPM mis-resolves trait-conditional dependencies). Swift 6.1 is not supported.
 
 CI: `ci.yml` (tests, Linux Swift 6.4 + macOS Xcode) and `compat.yml` (Swift 6.2.4/6.3.3 on Linux, traits on macOS,
 iOS Simulator with and without traits). Details: DocC › Swift versions, platforms and traits.
