@@ -1,7 +1,9 @@
 #if canImport(SwiftUI)
 import AIHarness
+import AIHarnessAnyLanguageModel
 import AIHarnessClient
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings › Providers: pick the default, open a provider to set its token.
 public struct SettingsView: View {
@@ -132,7 +134,11 @@ struct ProviderDetailView: View {
     @State private var token = ""
     @State private var error: String?
 
-    private static let kinds: [AIProviderKind] = [.anthropic, .openai, .gemini, .ollama, .apple]
+    /// HTTP kinds always; in-process kinds (mlx, llama, coreml, apple_pcc) only when this build compiled them
+    /// (traits set in this package's Package.swift — see DocC › Swift versions, platforms and traits).
+    private static let kinds: [AIProviderKind] = [.anthropic, .openai, .gemini, .ollama, .huggingface, .openrouter, .litellm, .apple]
+        + AIHarnessFeatures.optionalKinds
+    @State private var importingModel = false
 
     var body: some View {
         Form {
@@ -164,6 +170,12 @@ struct ProviderDetailView: View {
                     }
                     .disabled(providerId == nil || loadingModels)
                     .accessibilityLabel("Fetch available models")
+                }
+                if [.llama, .coreML].contains(entry.kind) {
+                    Button("Import model file…", systemImage: "square.and.arrow.down") { importingModel = true }
+                    Text(entry.kind == .llama ? "A .gguf file, copied into the app; the model field becomes its path."
+                        : "A compiled .mlmodelc folder, copied into the app.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 TextField("Base URL (optional)", text: Binding(
                     get: { entry.baseURL ?? "" },
@@ -213,6 +225,14 @@ struct ProviderDetailView: View {
 
             if let message = error ?? settings.lastError {
                 Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            }
+        }
+        .fileImporter(isPresented: $importingModel, allowedContentTypes: [.data, .folder]) { result in
+            do {
+                entry.model = try ModelFiles.importModel(from: result.get()).path
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
             }
         }
         .navigationTitle(providerId == nil ? "New provider" : entry.name)

@@ -45,3 +45,12 @@ jobs:
       - uses: amine2233/ci-shared/actions/mise-run@1.3.2
         with:
           tasks: build-ios
+
+  ios-traits:
+    name: iOS Simulator build · traits MLX, Llama, CoreML
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: amine2233/ci-shared/actions/mise-run@1.3.2
+        with:
+          tasks: build-ios-traits MLX,Llama,CoreML

@@ -39,7 +39,7 @@ let package = Package(
     ],
     dependencies: [
         .package(
-            url: "https://github.com/mattt/AnyLanguageModel.git",
+            url: "https://github.com/huggingface/AnyLanguageModel.git",
             from: "0.13.0",
             traits: [
                 "AsyncHTTPClient",

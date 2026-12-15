@@ -52,7 +52,7 @@ public enum AIHarnessFeatures {
     public static func isCompiled(_ feature: Feature) -> Bool { compiled.contains(feature) }
 
     /// The optional kinds this build serves (in addition to the HTTP ones, always compiled).
-    static var optionalKinds: [AIProviderKind] {
+    public static var optionalKinds: [AIProviderKind] {
         var kinds: [AIProviderKind] = []
         if isCompiled(.privateCloudCompute) { kinds.append(.applePCC) }
         if isCompiled(.mlx) { kinds.append(.mlx) }
