@@ -18,6 +18,12 @@ public struct ProviderEntry: Codable, Equatable, Identifiable, Sendable {
         self.baseURL = baseURL
     }
 
+    /// A token is required (false for local OpenAI-compatible servers).
+    public var needsToken: Bool {
+        (try? AIProviderConfig(id: id.isEmpty ? "x" : id, kind: kind, name: name.isEmpty ? "x" : name,
+                               model: model.isEmpty ? "x" : model, baseURL: baseURL))?.requiresAPIKey ?? kind.requiresAPIKey
+    }
+
     /// What a fresh install offers; tokens are added in Settings › Providers.
     public static let presets: [ProviderEntry] = [
         ProviderEntry(id: "anthropic", kind: .anthropic, name: "Anthropic", model: "claude-sonnet-5-5"),
@@ -127,7 +133,7 @@ public final class ProviderSettings {
             )
         }
         let config = try AIConfig(providers: configs, defaultProviderId: defaultProviderId)
-        if let chosen = config.defaultProvider, chosen.kind.requiresAPIKey, !chosen.hasAPIKey {
+        if let chosen = config.defaultProvider, chosen.requiresAPIKey, !chosen.hasAPIKey {
             // a missing token is a credentials problem: the UI offers "Settings", not "Edit idea"
             throw GenerationError.unauthorized(
                 "No token for \(chosen.name): add one in Settings › Providers › \(chosen.name) › Token"

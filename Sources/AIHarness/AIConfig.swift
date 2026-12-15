@@ -30,18 +30,27 @@ public struct AIProviderKind: RawRepresentable, Hashable, Codable, Sendable, Exp
     public static let openai: Self = "openai"
     public static let gemini: Self = "gemini"
     public static let ollama: Self = "ollama"
+    /// Hugging Face Inference Providers (OpenAI-compatible router, `https://router.huggingface.co/v1`):
+    /// free monthly credits; HF token as the key. Set `pricing` if you pay.
+    public static let huggingface: Self = "huggingface"
+    /// OpenRouter (OpenAI-compatible, `https://openrouter.ai/api/v1`): hundreds of models, `:free` ones cost nothing.
+    public static let openrouter: Self = "openrouter"
     /// The Claude Code CLI in headless mode (macOS/Linux): uses the machine's Claude login, no API key.
     public static let claudeCode: Self = "claude_code"
+    /// The OpenAI Codex CLI in non-interactive mode (`codex exec`, macOS/Linux): uses the machine's Codex login.
+    public static let codexCLI: Self = "codex_cli"
+    /// Google Antigravity's CLI (`agy --print`, macOS/Linux): Gemini models with the machine's Antigravity login.
+    public static let antigravity: Self = "antigravity"
     /// Scripted provider for tests, previews and demos.
     public static let fake: Self = "fake"
 
     /// Local runtimes: no bill per call.
     public var isFree: Bool {
-        [.apple, .ollama, .fake].contains(self)
+        [.apple, .ollama, .huggingface, .fake].contains(self)
     }
 
     public var requiresAPIKey: Bool {
-        [.anthropic, .openai, .gemini].contains(self)
+        [.anthropic, .openai, .gemini, .huggingface, .openrouter].contains(self)
     }
 }
 
@@ -177,6 +186,26 @@ public struct AIProviderConfig: Codable, Equatable, Sendable {
     }
 
     public var hasAPIKey: Bool { apiKey?.isEmpty == false }
+
+    /// Whether this provider needs a key: its kind does, except an `openai`-kind provider whose
+    /// `base_url` points at a local or private server (LM Studio, llama.cpp, vLLM, LocalAI, Jan…).
+    public var requiresAPIKey: Bool {
+        guard kind.requiresAPIKey else { return false }
+        guard kind == .openai, let baseURL, let host = URL(string: baseURL)?.host?.lowercased() else { return true }
+
+        return !Self.isLocal(host: host)
+    }
+
+    /// localhost, loopback, `.local` and private IPv4 ranges.
+    static func isLocal(host: String) -> Bool {
+        if ["localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"].contains(host) || host.hasSuffix(".local") {
+            return true
+        }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        return parts[0] == 10 || parts[0] == 127 || (parts[0] == 192 && parts[1] == 168)
+            || (parts[0] == 172 && (16 ... 31).contains(parts[1]))
+    }
 
     /// a-z, 0-9 and _, starting with a letter, max 32 chars: safe as a config key and an env var segment.
     public static func isValidId(_ id: String) -> Bool {

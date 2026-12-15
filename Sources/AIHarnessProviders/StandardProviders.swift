@@ -12,6 +12,8 @@ extension AIProviderRegistry {
     /// `logger` is handed to every provider it creates (source `AIHarness.Providers…`).
     public static func standard(
         claudeExecutable: String = "claude",
+        codexExecutable: String = "codex",
+        antigravityExecutable: String = "agy",
         disabled: Set<AIProviderKind> = [],
         logger: any AILogger = NoopAILogger(),
         httpClient: HTTPClient = HarnessHTTP.client
@@ -55,6 +57,24 @@ extension AIProviderRegistry {
                 )
             }
         }
+        // OpenAI-compatible routers with their own default base URL
+        for (kind, baseURL) in [
+            (AIProviderKind.huggingface, "https://router.huggingface.co/v1"),
+            (.openrouter, "https://openrouter.ai/api/v1")
+        ] {
+            registry.register(kind) { config in
+                AnyLanguageModelProvider(config: config, logger: logger) {
+                    guard let key = config.apiKey else { throw AIProviderError.notConfigured("\(config.name) has no API key") }
+
+                    return OpenAILanguageModel(
+                        baseURL: url(config.baseURL, default: baseURL),
+                        apiKey: key,
+                        model: config.model,
+                        session: httpClient
+                    )
+                }
+            }
+        }
         registry.register(.gemini) { config in
             AnyLanguageModelProvider(config: config, logger: logger) {
                 guard let key = config.apiKey else { throw AIProviderError.notConfigured("\(config.name) has no API key") }
@@ -81,6 +101,20 @@ extension AIProviderRegistry {
             ClaudeCodeProvider(
                 config: config,
                 executable: config.options["executable"] ?? claudeExecutable,
+                logger: logger
+            )
+        }
+        registry.register(.antigravity) { config in
+            AntigravityProvider(
+                config: config,
+                executable: config.options["executable"] ?? antigravityExecutable,
+                logger: logger
+            )
+        }
+        registry.register(.codexCLI) { config in
+            CodexCLIProvider(
+                config: config,
+                executable: config.options["executable"] ?? codexExecutable,
                 logger: logger
             )
         }

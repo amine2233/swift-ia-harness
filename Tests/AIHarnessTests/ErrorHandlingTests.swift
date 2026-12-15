@@ -212,4 +212,18 @@ struct ErrorHandlingTests {
         // a plain 429 stays a retryable rate limit
         #expect(AIProviderError.http(status: 429, body: "Too Many Requests").isRetryable)
     }
+
+    @Test
+    func localOpenAICompatibleServersNeedNoKey() throws {
+        func config(_ baseURL: String?) throws -> AIProviderConfig {
+            try AIProviderConfig(id: "x", kind: .openai, name: "x", model: "m", baseURL: baseURL)
+        }
+        #expect(try config(nil).requiresAPIKey)
+        #expect(try config("https://api.groq.com/openai/v1").requiresAPIKey)
+        #expect(try !config("http://localhost:1234/v1").requiresAPIKey)      // LM Studio
+        #expect(try !config("http://127.0.0.1:8080/v1").requiresAPIKey)      // llama.cpp server
+        #expect(try !config("http://192.168.1.20:8000/v1").requiresAPIKey)   // vLLM on the LAN
+        #expect(try !config("http://gpu-box.local:8080/v1").requiresAPIKey)
+        #expect(try AIProviderConfig(id: "a", kind: .anthropic, name: "a", model: "m", baseURL: "http://localhost:1").requiresAPIKey)
+    }
 }

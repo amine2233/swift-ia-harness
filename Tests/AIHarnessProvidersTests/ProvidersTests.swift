@@ -8,7 +8,11 @@ struct ProvidersTests {
     @Test
     func standardRegistryKnowsTheBuiltInKinds() {
         let kinds = Set(AIProviderRegistry.standard().kinds)
-        #expect(kinds.isSuperset(of: [.apple, .anthropic, .openai, .gemini, .ollama]))
+        #expect(kinds.isSuperset(of: [.apple, .anthropic, .openai, .gemini, .ollama, .huggingface, .openrouter]))
+#if os(macOS) || os(Linux)
+        #expect(kinds.isSuperset(of: [.claudeCode, .codexCLI, .antigravity]))
+#endif
+        #expect(AIProviderKind.huggingface.requiresAPIKey && AIProviderKind.huggingface.isFree)
         #expect(!AIProviderRegistry.standard(disabled: [.ollama]).kinds.contains(.ollama))
     }
 
@@ -59,4 +63,30 @@ struct ProvidersTests {
             Issue.record("expected rate limit")
         }
     }
+
+#if os(macOS) || os(Linux)
+    @Test
+    func codexSchemaIsMadeStrictForOpenAI() {
+        let schema: AIHarness.JSONValue = [
+            "type": "object",
+            "required": ["title"],
+            "properties": [
+                "title": ["type": "string"],
+                "points": ["type": "integer"],
+                "subtasks": ["type": "array", "items": ["type": "object", "required": ["title"],
+                                                        "properties": ["title": ["type": "string"], "points": ["type": "integer"]]]]
+            ]
+        ]
+        let strict = CodexCLIProvider.strictSchema(schema)
+        #expect(strict.objectValue?["required"] == ["points", "subtasks", "title"])
+        #expect(strict.objectValue?["additionalProperties"] == false)
+        #expect(strict.objectValue?["properties"]?.objectValue?["points"]?.objectValue?["type"] == ["integer", "null"])
+        let item = strict.objectValue?["properties"]?.objectValue?["subtasks"]?.objectValue?["items"]?.objectValue
+        #expect(item?["required"] == ["points", "title"])
+        #expect(item?["properties"]?.objectValue?["title"]?.objectValue?["type"] == "string")
+        if case .unauthorized = CodexCLIProvider.classifyExit(status: 1, stderr: "Error: Not logged in", executable: "codex") {} else {
+            Issue.record("expected unauthorized")
+        }
+    }
+#endif
 }

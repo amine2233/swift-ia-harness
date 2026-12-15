@@ -163,7 +163,10 @@ enum Subprocess {
     static func lines(
         _ executable: String,
         arguments: [String],
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        workingDirectory: URL? = nil,
+        classify: @escaping @Sendable (_ status: Int32, _ stderr: String, _ executable: String) -> AIProviderError
+            = ClaudeCodeProvider.classifyExit
     ) -> AsyncThrowingStream<String, any Error> {
         AsyncThrowingStream { continuation in
             let handle = Handle()
@@ -175,6 +178,7 @@ enum Subprocess {
                 process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
                 process.arguments = [executable] + arguments
             }
+            if let workingDirectory { process.currentDirectoryURL = workingDirectory }
             let stdout = Pipe()
             let stderr = Pipe()
             process.standardOutput = stdout
@@ -216,9 +220,7 @@ enum Subprocess {
                     continuation.finish(throwing: AIProviderError.timeout("'\(executable)' timed out after \(Int(timeout))s"))
                 } else if handle.process.terminationStatus != 0 {
                     let message = await String(decoding: errors.value.prefix(500), as: UTF8.self)
-                    continuation.finish(throwing: ClaudeCodeProvider.classifyExit(
-                        status: handle.process.terminationStatus, stderr: message, executable: executable
-                    ))
+                    continuation.finish(throwing: classify(handle.process.terminationStatus, message, executable))
                 } else {
                     continuation.finish()
                 }

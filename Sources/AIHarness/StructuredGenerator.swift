@@ -131,7 +131,7 @@ public struct StructuredGenerator: Sendable {
             ProviderInfo(
                 id: $0.id, kind: $0.kind, name: $0.name, model: $0.model,
                 isDefault: $0.id == config.defaultProviderId,
-                isReady: !$0.kind.requiresAPIKey || $0.hasAPIKey
+                isReady: !$0.requiresAPIKey || $0.hasAPIKey
             )
         }
     }
@@ -395,7 +395,7 @@ public struct StructuredGenerator: Sendable {
             }
             selected = found
         }
-        if selected.kind.requiresAPIKey, !selected.hasAPIKey {
+        if selected.requiresAPIKey, !selected.hasAPIKey {
             let source = selected.apiKeyEnv.map { " (expected in $\($0))" } ?? ""
             log.warning("provider has no API key", ["provider": selected.id, "api_key_env": selected.apiKeyEnv ?? ""])
             throw GenerationError.unauthorized("\(selected.name) has no API key\(source)")

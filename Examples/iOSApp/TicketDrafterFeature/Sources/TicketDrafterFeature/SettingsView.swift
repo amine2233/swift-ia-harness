@@ -22,7 +22,7 @@ public struct SettingsView: View {
                                 Text(entry.model).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if entry.kind.requiresAPIKey {
+                            if entry.needsToken {
                                 Label(
                                     settings.hasToken(entry.id) ? "Token set" : "No token",
                                     systemImage: settings.hasToken(entry.id) ? "key.fill" : "key.slash"
@@ -100,7 +100,7 @@ struct ProviderDetailView: View {
                 .plainTextInput(url: true)
             }
 
-            if entry.kind.requiresAPIKey || !token.isEmpty || settings.hasToken(entry.id) {
+            if entry.needsToken || !token.isEmpty || settings.hasToken(entry.id) {
                 Section {
                     SecureField(
                         settings.maskedToken(for: entry.id).map { "Saved: \($0) — type to replace" } ?? "Paste your API key",

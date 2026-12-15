@@ -40,6 +40,10 @@ public enum AILogSource {
     public static let providers = "AIHarness.Providers"
     /// The Claude Code CLI provider.
     public static let claudeCode = "AIHarness.Providers.ClaudeCode"
+    /// The Codex CLI provider.
+    public static let codexCLI = "AIHarness.Providers.CodexCLI"
+    /// The Antigravity (`agy`) CLI provider.
+    public static let antigravity = "AIHarness.Providers.Antigravity"
     /// Wire encoding/decoding (servers may use it for frame errors).
     public static let wire = "AIHarness.Wire"
     /// `GenerationClient`.
