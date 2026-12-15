@@ -85,8 +85,10 @@ struct AIRoutes: RouteCollection {
                     do {
                         try await writer.write(.buffer(ByteBuffer(data: frame)))
                     } catch {
-                        // the client went away: leaving the loop drops `events`, which cancels the generation
+                        // the client went away: leaving the loop drops `events`, which cancels the generation.
+                        // The writer must still be closed (Vapor asserts if it is dropped without .end/.error).
                         logger.notice("client disconnected during a stream", metadata: ["error": "\(error)"])
+                        try? await writer.write(.error(error))
                         return
                     }
                 }
