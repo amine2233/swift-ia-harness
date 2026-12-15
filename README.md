@@ -232,6 +232,17 @@ let generator = StructuredGenerator(config: source, registry: .standard(logger: 
 - **iOS:** OSLog + `Library/Logs/TicketDrafter/app.log` + memory; **Settings › Logs** shows them live, filters by
   level, shares the file, clears.
 
+## Known limitations / TODO
+
+- **Re-test on macOS with Swift 6.4 (Xcode with the iOS/macOS 27 SDK).** CI's macOS job runs on `macos-26`
+  (Xcode 26, Swift 6.2), so AnyLanguageModel's `compiler(>=6.4)` code — FoundationModels 27 APIs such as
+  `DynamicInstructions`, Apple Private Cloud Compute, Foundation Models conformers — is not compiled there.
+  Switch `macos-runner` in `.github/workflows/ci.yml` (and run `mise run test` locally) once a runner/Xcode with
+  Swift 6.4 is available. Note: with a swift.org 6.4 toolchain on an older Xcode SDK the build fails
+  (these APIs are missing from the SDK) — the Xcode toolchain and SDK must match.
+- The SwiftUI views of the iOS example are only compiled by the macOS CI job (not on Linux).
+- GitHub Pages needs a public repository or a paid plan.
+
 ## Design decisions
 
 The reasons behind the structure — dependency-free core, provider modules, typed errors and retries, secrets and

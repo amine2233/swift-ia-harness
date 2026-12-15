@@ -75,3 +75,5 @@ per request among those; anything else is rejected (422) before calling the vend
   OpenAI-protocol `litellm` kind instead.
 - **A swift.org toolchain on macOS CI**: it must match the Xcode SDK (FoundationModels), so macOS uses Xcode's Swift
   and mise installs Swift on Linux only.
+  The macOS job runs on `macos-26` (Xcode 26, Swift 6.2): AnyLanguageModel's Swift 6.4 code paths
+  (FoundationModels 27) are not compiled yet — **to re-test on macOS with Swift 6.4** when such a runner exists.
