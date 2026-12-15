@@ -90,9 +90,11 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 xcodebuild -version
-xcodebuild build -scheme swift-ia-harness-Package -destination "generic/platform=iOS Simulator" -quiet
+xcodebuild build -scheme swift-ia-harness-Package -destination "generic/platform=iOS Simulator" \\
+  -skipMacroValidation -skipPackagePluginValidation -quiet
 (cd Examples/iOSApp/TicketDrafterFeature && \
-  xcodebuild build -scheme TicketDrafterFeature -destination "generic/platform=iOS Simulator" -quiet)
+  xcodebuild build -scheme TicketDrafterFeature -destination "generic/platform=iOS Simulator" \\
+    -skipMacroValidation -skipPackagePluginValidation -quiet)
 '''
 
 [tasks.build-ios-traits]
@@ -105,7 +107,7 @@ run = '''
 set -euo pipefail
 cd Examples/iOSApp/TicketDrafterFeature
 HARNESS_TRAITS="${usage_traits?}" xcodebuild build -scheme TicketDrafterFeature \
-  -destination "generic/platform=iOS Simulator" -quiet
+  -destination "generic/platform=iOS Simulator" -skipMacroValidation -skipPackagePluginValidation -quiet
 '''
 
 [tasks.serve-example]

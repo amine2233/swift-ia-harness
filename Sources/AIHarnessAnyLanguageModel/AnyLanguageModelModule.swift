@@ -152,11 +152,13 @@ public struct AnyLanguageModelModule: AIProviderModule {
 public enum HarnessHTTP {
     /// Fails fast when a host refuses connections (Ollama not running, wrong `base_url`) instead of
     /// retrying the connection until the request deadline (60 s): `retryConnectionEstablishment` off,
-    /// 10 s connect timeout. Lives for the whole process.
+    /// no Network.framework wait-for-connectivity, 10 s connect timeout. Lives for the whole process.
     public static let client: HTTPClient = {
         var configuration = HTTPClient.Configuration()
         configuration.timeout.connect = .seconds(10)
         configuration.connectionPool.retryConnectionEstablishment = false
+        // on Apple platforms Network.framework otherwise waits for connectivity until the connect timeout
+        configuration.networkFrameworkWaitForConnectivity = false
         return HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup, configuration: configuration)
     }()
 }

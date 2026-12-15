@@ -254,8 +254,11 @@ mise run build-ios                      # iOS Simulator build (macOS + Xcode)
 `TicketDrafterFeature` does it — set `defaultHarnessTraits` in its `Package.swift`, or `HARNESS_TRAITS=Llama,MLX`
 for command-line builds). Step by step in DocC › Swift versions, platforms and traits.
 
-CI: `ci.yml` (tests, Linux Swift 6.4 + macOS Xcode) and `compat.yml` (Swift 6.1/6.2/6.3 on Linux, traits on macOS,
-iOS Simulator). Details: DocC › Swift versions, platforms and traits.
+Minimum toolchain: Swift 6.1 on Apple platforms, **Swift 6.2.1+ on Linux** (the 6.1.3 Linux toolchain fails to link
+`libswiftObservation`, used by AnyLanguageModel; 6.2.0's SwiftPM mis-resolves trait-conditional dependencies).
+
+CI: `ci.yml` (tests, Linux Swift 6.4 + macOS Xcode) and `compat.yml` (Swift 6.2.4/6.3.3 on Linux, traits on macOS,
+iOS Simulator with and without traits). Details: DocC › Swift versions, platforms and traits.
 
 ## Known limitations / TODO
 

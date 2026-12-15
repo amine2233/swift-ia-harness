@@ -8,6 +8,11 @@ Like AnyLanguageModel, optional features depend on the compiler, the SDK and pac
 compiles everywhere. `AIHarnessFeatures.compiled` (in `AIHarnessAnyLanguageModel`) reports what a build has, and
 kinds whose feature is missing are not served (a config using one fails with "not available in this build").
 
+Minimum toolchain: **Swift 6.1 on Apple platforms, Swift 6.2 on Linux** — the Swift 6.1.3 Linux toolchain
+fails to link `libswiftObservation` (used by AnyLanguageModel: "undefined reference to
+`swift::threading::fatal`"). Avoid Swift 6.2.0 itself: its SwiftPM mis-resolves trait-conditional dependencies
+(EventSource → AsyncHTTPClient); 6.2.1+ is fine.
+
 | | Swift 6.1–6.3 | Swift 6.4+ |
 | --- | --- | --- |
 | Core, skills, wire, client, CLI providers, MCP | ✅ Linux, macOS, iOS, visionOS | ✅ |
@@ -44,6 +49,9 @@ Swift package, and that package declares swift-ia-harness with the traits. The i
 ```swift
 let defaultHarnessTraits: [String] = []   // e.g. ["Llama"] for GGUF models in the app
 ```
+
+Xcode builds from the command line need `-skipMacroValidation` (AnyLanguageModel ships a macro; in the Xcode UI
+you approve it once with *Trust & Enable*).
 
 1. Set the traits there (or export `HARNESS_TRAITS=Llama,MLX` for command-line builds and CI:
    `HARNESS_TRAITS=Llama xcodebuild …` / `mise run build-ios-traits Llama`).
@@ -97,5 +105,5 @@ says "compiler ≥ 6.4" while the SDK lacks the FoundationModels 27 APIs. CI the
 ## Continuous integration
 
 - `ci.yml`: tests on Linux (Swift 6.4) and macOS (Xcode on `macos-26`).
-- `compat.yml`: builds with Swift 6.1, 6.2, 6.3 on Linux; with traits `MLX,Llama,CoreML` on macOS; for the iOS
+- `compat.yml`: builds with Swift 6.2.4 and 6.3.3 on Linux; with traits `MLX,Llama,CoreML` on macOS; for the iOS
   Simulator (package and the iOS example's feature module), with and without traits (through the shim).
