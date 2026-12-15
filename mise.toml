@@ -89,30 +89,31 @@ fi
 '''
 
 [tasks.build-ios]
-description = "Build the package and the iOS feature module for the iOS Simulator (macOS + Xcode)."
+description = "Build the package and the iOS feature module for the iOS Simulator (macOS + Xcode SDK, SwiftPM resolver)."
+usage = '''
+arg "[traits]" help="Comma-separated traits for the iOS feature module (HARNESS_TRAITS), empty = none" default=""
+'''
 run = '''
 #!/usr/bin/env bash
+# SwiftPM cross-compiles to the simulator with Xcode's SDK. Not `xcodebuild`: Xcode's package resolver fails on
+# trait-conditional graphs ("exhausted attempts to resolve the dependencies graph", swift-package-manager#9286),
+# while SwiftPM resolves them; the compiler and SDK are the same.
 set -euo pipefail
 xcodebuild -version
-xcodebuild build -scheme swift-ia-harness-Package -destination "generic/platform=iOS Simulator" \
-  -skipMacroValidation -skipPackagePluginValidation -quiet
-(cd Examples/iOSApp/TicketDrafterFeature && \
-  xcodebuild build -scheme TicketDrafterFeature -destination "generic/platform=iOS Simulator" \
-    -skipMacroValidation -skipPackagePluginValidation -quiet)
+sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+triple="$(uname -m)-apple-ios17.0-simulator"
+xcrun swift build --sdk "$sdk" --triple "$triple"
+cd Examples/iOSApp/TicketDrafterFeature
+HARNESS_TRAITS="${usage_traits:-}" xcrun swift build --sdk "$sdk" --triple "$triple"
 '''
 
 [tasks.build-ios-traits]
-description = "Build the iOS feature module with in-process model traits through its shim manifest (HARNESS_TRAITS)."
+description = "Build the iOS feature module with in-process model traits (through its shim manifest)."
 usage = '''
 arg "[traits]" help="Comma-separated traits" default="MLX,Llama,CoreML"
 '''
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-cd Examples/iOSApp/TicketDrafterFeature
-HARNESS_TRAITS="${usage_traits?}" xcodebuild build -scheme TicketDrafterFeature \
-  -destination "generic/platform=iOS Simulator" -skipMacroValidation -skipPackagePluginValidation -quiet
-'''
+depends = []
+run = "mise run build-ios ${usage_traits?}"
 
 [tasks.serve-example]
 description = "Run the example Vapor backend on :8080 (demo provider unless keys are set)."
