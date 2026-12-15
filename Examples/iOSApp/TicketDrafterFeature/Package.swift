@@ -26,6 +26,25 @@ let traitWorkaroundDependencies: [Package.Dependency] = harnessTraits.flatMap { 
     }
 }
 
+// On Linux the default traits include AsyncHTTPClient, which the SwiftPM toolchain needs to resolve the
+// graph (EventSource's trait-conditional product). Xcode's trait mis-resolution does not apply there, so
+// an empty trait list means "defaults" on Linux and "no default traits" on Apple.
+#if os(Linux)
+let rootHarnessDependency: Package.Dependency = harnessTraits.isEmpty
+    ? .package(name: "swift-ia-harness", path: "../../..")
+    : .package(
+        name: "swift-ia-harness",
+        path: "../../..",
+        traits: Set(harnessTraits.map { Package.Dependency.Trait(name: $0) })
+    )
+#else
+let rootHarnessDependency: Package.Dependency = .package(
+    name: "swift-ia-harness",
+    path: "../../..",
+    traits: Set(harnessTraits.map { Package.Dependency.Trait(name: $0) })
+)
+#endif
+
 /// The iOS app's feature module: a SwiftUI screen that drafts a ticket either
 /// through the Vapor backend (SSE) or directly on device (Apple Foundation Models).
 let package = Package(
@@ -33,11 +52,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v15)],
     products: [.library(name: "TicketDrafterFeature", targets: ["TicketDrafterFeature"])],
     dependencies: [
-        .package(
-            name: "swift-ia-harness",
-            path: "../../..",
-            traits: Set(harnessTraits.map { Package.Dependency.Trait(name: $0) })
-        ),
+        rootHarnessDependency,
         .package(name: "TicketDraftKit", path: "../../TicketDraftKit"),
         .package(name: "HarnessLogging", path: "../../HarnessLogging")
     ] + traitWorkaroundDependencies,

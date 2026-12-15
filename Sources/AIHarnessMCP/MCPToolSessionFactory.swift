@@ -104,6 +104,7 @@ struct MCPToolSession: AIToolSession {
 final class MCPConnection: @unchecked Sendable {
     let name: String
     let client: Client
+#if os(macOS) || os(Linux)
     private let process: Process?
 
     private init(name: String, client: Client, process: Process?) {
@@ -111,6 +112,12 @@ final class MCPConnection: @unchecked Sendable {
         self.client = client
         self.process = process
     }
+#else
+    private init(name: String, client: Client) {
+        self.name = name
+        self.client = client
+    }
+#endif
 
     static func connect(name: String, spec: MCPServerSpec, policy: MCPToolPolicy) async throws -> MCPConnection {
         let client = Client(name: "swift-ia-harness", version: "1.0")
@@ -168,7 +175,11 @@ final class MCPConnection: @unchecked Sendable {
             } catch {
                 throw AIProviderError.toolFailed("cannot reach MCP server '\(name)' at \(url.host ?? url.absoluteString): \(error)")
             }
+#if os(macOS) || os(Linux)
             return MCPConnection(name: name, client: client, process: nil)
+#else
+            return MCPConnection(name: name, client: client)
+#endif
         }
     }
 
@@ -185,7 +196,9 @@ final class MCPConnection: @unchecked Sendable {
 
     func close() async {
         await client.disconnect()
+#if os(macOS) || os(Linux)
         if let process, process.isRunning { process.terminate() }
+#endif
     }
 }
 
