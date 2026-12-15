@@ -199,4 +199,17 @@ struct ErrorHandlingTests {
         #expect(GenerationError(AIProviderError.badResponse("empty")).code == "AI_BAD_OUTPUT")
         #expect(GenerationError.rateLimited(retryAfter: 2.2, "quota").localizedDescription == "quota (retry in 3s)")
     }
+
+    @Test
+    func billingProblemsAreNotRetried() {
+        let openAI = #"{"error":{"message":"You have no credits remaining.","type":"insufficient_quota","code":"insufficient_quota"}}"#
+        #expect(AIProviderError.http(status: 429, body: openAI) == .quotaExceeded("You have no credits remaining."))
+        #expect(AIProviderError.http(status: 402, body: #"{"error":{"message":"Insufficient Balance"}}"#) == .quotaExceeded("Insufficient Balance"))
+        #expect(!AIProviderError.quotaExceeded("x").isRetryable)
+        let failure = GenerationError(AIProviderError.quotaExceeded("no credits"))
+        #expect(failure.code == "AI_QUOTA_EXCEEDED")
+        #expect(!failure.isRetryable)
+        // a plain 429 stays a retryable rate limit
+        #expect(AIProviderError.http(status: 429, body: "Too Many Requests").isRetryable)
+    }
 }

@@ -13,8 +13,10 @@ public enum GenerationError: Error, Equatable, Sendable {
     case invalidInput(String)
     /// The provider's credentials were rejected.
     case unauthorized(String)
-    /// Rate limit or quota; `retryAfter` seconds when the vendor said so.
+    /// Rate limit; `retryAfter` seconds when the vendor said so.
     case rateLimited(retryAfter: TimeInterval?, String)
+    /// No credits left / billing problem at the vendor: retrying will not help.
+    case quotaExceeded(String)
     /// The configured model does not exist (or no longer).
     case modelNotFound(String)
     /// The vendor rejected the request (too long, bad parameter).
@@ -36,6 +38,7 @@ public enum GenerationError: Error, Equatable, Sendable {
         case .invalidInput: "AI_INVALID_INPUT"
         case .unauthorized: "AI_UNAUTHORIZED"
         case .rateLimited: "AI_RATE_LIMITED"
+        case .quotaExceeded: "AI_QUOTA_EXCEEDED"
         case .modelNotFound: "AI_MODEL_NOT_FOUND"
         case .invalidRequest: "AI_INVALID_REQUEST"
         case .timeout: "AI_TIMEOUT"
@@ -66,7 +69,8 @@ public enum GenerationError: Error, Equatable, Sendable {
         case .configuration: "Fix the AI configuration (file, environment variables or settings)."
         case .invalidInput: "Change the input and try again."
         case .unauthorized: "Check the provider's API key: missing, mistyped, revoked or without access to this model."
-        case .rateLimited: "Wait a moment, or check the provider's quota and billing."
+        case .rateLimited: "Wait a moment and try again."
+        case .quotaExceeded: "Add credits or check billing at the provider, or switch to another provider."
         case .modelNotFound: "Configure a model name the provider currently offers."
         case .invalidRequest: "Shorten the input or adjust the provider settings (max tokens, model)."
         case .timeout: "Try again; if it keeps happening, use a faster model or raise the timeout."
@@ -82,6 +86,7 @@ public enum GenerationError: Error, Equatable, Sendable {
         case let .notConfigured(message): self = .configuration(message)
         case let .unauthorized(message): self = .unauthorized(message)
         case let .rateLimited(retryAfter, message): self = .rateLimited(retryAfter: retryAfter, message)
+        case let .quotaExceeded(message): self = .quotaExceeded(message)
         case let .modelNotFound(message): self = .modelNotFound(message)
         case let .invalidRequest(message): self = .invalidRequest(message)
         case let .timeout(message): self = .timeout(message)
@@ -105,7 +110,7 @@ extension GenerationError: LocalizedError {
         switch self {
         case .notConfigured: "no AI provider configured"
         case let .providerNotFound(id): "no AI provider '\(id)'"
-        case let .configuration(message), let .invalidInput(message), let .unauthorized(message),
+        case let .configuration(message), let .invalidInput(message), let .unauthorized(message), let .quotaExceeded(message),
              let .modelNotFound(message), let .invalidRequest(message), let .timeout(message),
              let .network(message), let .provider(message), let .badOutput(message):
             message

@@ -270,6 +270,18 @@ mise run serve-example   # the Vapor backend on :8080
 
 The iOS feature module's view model builds and is tested on Linux too; its SwiftUI views need an Apple platform.
 
+Live tests (opt-in, never in CI) run the app's code paths against real services:
+
+```sh
+# 1. a server with real providers (tokens from .env, see Examples/VaporBackend)
+cd Examples/VaporBackend && AI_CONFIG=config.example.yaml swift run TicketServer serve
+# 2. Server mode + Direct mode (token set through ProviderSettings, like Settings › Providers › Token)
+cd Examples/iOSApp/TicketDrafterFeature
+TICKET_SERVER_URL=http://127.0.0.1:8080 \
+LIVE_DIRECT_API_KEY=sk-… LIVE_DIRECT_BASE_URL=https://api.deepseek.com/v1 LIVE_DIRECT_MODEL=deepseek-flash \
+swift test --filter LiveIntegrationTests
+```
+
 ## CI
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) is a thin caller of the shared

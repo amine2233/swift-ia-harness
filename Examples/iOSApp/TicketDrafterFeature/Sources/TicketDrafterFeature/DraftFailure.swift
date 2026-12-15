@@ -34,7 +34,7 @@ public struct DraftFailure: Equatable, Sendable {
         let dto = ErrorDTO(error)
         var actions: [Action] = []
         switch dto.code {
-        case "AI_UNAUTHORIZED", "AI_NOT_CONFIGURED", "AI_PROVIDER_NOT_FOUND", "AI_MODEL_NOT_FOUND", "AI_CONFIG_INVALID":
+        case "AI_UNAUTHORIZED", "AI_QUOTA_EXCEEDED", "AI_NOT_CONFIGURED", "AI_PROVIDER_NOT_FOUND", "AI_MODEL_NOT_FOUND", "AI_CONFIG_INVALID":
             actions = [.openSettings]
         case "AI_INVALID_INPUT", "AI_INVALID_REQUEST", "PAYLOAD_TOO_LARGE":
             actions = [.editInput]

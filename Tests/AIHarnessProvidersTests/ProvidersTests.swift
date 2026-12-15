@@ -34,4 +34,29 @@ struct ProvidersTests {
         #expect(instructions.hasPrefix("Be brief."))
         #expect(instructions.contains(#"{"type":"object"}"#))
     }
+
+    @Test
+    func refusedConnectionsFailFastAndAreClassified() async throws {
+        let config = try AIProviderConfig(
+            id: "down", kind: .ollama, name: "Down", model: "m", baseURL: "http://127.0.0.1:9"
+        )
+        let provider = try AIProviderRegistry.standard().make(config)
+        let started = ContinuousClock.now
+        do {
+            for try await _ in provider.stream(CompletionRequest(system: "s", prompt: "p", schema: ["type": "object"])) {}
+            Issue.record("expected a failure")
+        } catch let error as AIProviderError {
+            if case .network = error {} else { Issue.record("expected .network, got \(error)") }
+        }
+        #expect(ContinuousClock.now - started < .seconds(5))
+    }
+
+    @Test
+    func claudeCodeExitsAreClassified() {
+        #expect(ClaudeCodeProvider.classifyExit(status: 1, stderr: "Invalid API key · Please run /login", executable: "claude")
+            == .unauthorized("Invalid API key · Please run /login — run `claude` once to sign in"))
+        if case .rateLimited = ClaudeCodeProvider.classifyExit(status: 1, stderr: "Claude usage limit reached", executable: "claude") {} else {
+            Issue.record("expected rate limit")
+        }
+    }
 }

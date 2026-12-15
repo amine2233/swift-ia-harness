@@ -91,8 +91,10 @@ public enum AIProviderError: Error, Equatable, Sendable {
     case badResponse(String)
     /// 401/403: the key is missing, wrong, revoked or lacks access.
     case unauthorized(String)
-    /// 429 / quota: try again after `retryAfter` seconds when known.
+    /// 429: too many requests; try again after `retryAfter` seconds when known.
     case rateLimited(retryAfter: TimeInterval?, String)
+    /// No credits / billing / hard quota (402, `insufficient_quota`): waiting will not help.
+    case quotaExceeded(String)
     /// 404 / model_not_found / deprecated model.
     case modelNotFound(String)
     /// 400/413/422: the vendor rejected the request itself (context too long, bad parameter).
@@ -108,7 +110,7 @@ public enum AIProviderError: Error, Equatable, Sendable {
     public var isRetryable: Bool {
         switch self {
         case .unavailable, .rateLimited, .timeout, .network, .server: true
-        case .notConfigured, .request, .badResponse, .unauthorized, .modelNotFound, .invalidRequest: false
+        case .notConfigured, .request, .badResponse, .unauthorized, .modelNotFound, .invalidRequest, .quotaExceeded: false
         }
     }
 }
@@ -121,7 +123,8 @@ extension AIProviderError: LocalizedError {
         case let .request(reason): "provider request failed: \(reason)"
         case let .badResponse(reason): "provider returned an unusable answer: \(reason)"
         case let .unauthorized(reason): "provider rejected the credentials: \(reason)"
-        case let .rateLimited(_, reason): "provider rate limit or quota reached: \(reason)"
+        case let .rateLimited(_, reason): "provider rate limit reached: \(reason)"
+        case let .quotaExceeded(reason): "provider quota or credits exhausted: \(reason)"
         case let .modelNotFound(reason): "model not found: \(reason)"
         case let .invalidRequest(reason): "provider rejected the request: \(reason)"
         case let .timeout(reason): "provider timed out: \(reason)"
@@ -137,6 +140,13 @@ extension AIProviderError {
     public static func http(status: Int, body: String, retryAfter: TimeInterval? = nil) -> AIProviderError {
         let message = vendorMessage(body) ?? String(body.prefix(300))
         let lowered = body.lowercased()
+        // "no credits", "insufficient_quota", "Insufficient Balance", "credit balance is too low": billing, not throttling
+        if status == 402 || [429, 403, 400].contains(status) && [
+            "insufficient_quota", "no credits", "insufficient balance", "credit balance", "billing", "quota exceeded",
+            "exceeded your current quota"
+        ].contains(where: lowered.contains) {
+            return .quotaExceeded(message)
+        }
         switch status {
         case 401, 403: return .unauthorized(message)
         case 404 where lowered.contains("model") || lowered.contains("not_found"): return .modelNotFound(message)

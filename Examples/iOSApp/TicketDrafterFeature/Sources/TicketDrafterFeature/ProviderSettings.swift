@@ -128,7 +128,8 @@ public final class ProviderSettings {
         }
         let config = try AIConfig(providers: configs, defaultProviderId: defaultProviderId)
         if let chosen = config.defaultProvider, chosen.kind.requiresAPIKey, !chosen.hasAPIKey {
-            throw GenerationError.invalidInput(
+            // a missing token is a credentials problem: the UI offers "Settings", not "Edit idea"
+            throw GenerationError.unauthorized(
                 "No token for \(chosen.name): add one in Settings › Providers › \(chosen.name) › Token"
             )
         }

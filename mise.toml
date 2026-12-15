@@ -44,17 +44,18 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 # run every example even when one fails, so one CI run reports all the failures
-failed=()
+# plain string, not a bash array: mise renders scripts with Tera, which reads brace-hash as a comment
+failed=""
 for dir in Examples/HarnessLogging Examples/TicketDraftKit Examples/VaporBackend Examples/iOSApp/TicketDrafterFeature; do
     echo "::group::swift test ($dir)"
     if ! (cd "$dir" && swift test); then
-        failed+=("$dir")
+        failed="$failed $dir"
         echo "::error::swift test failed in $dir"
     fi
     echo "::endgroup::"
 done
-if (( ${#failed[@]} )); then
-    echo "failed: ${failed[*]}" >&2
+if [[ -n "$failed" ]]; then
+    echo "failed:$failed" >&2
     exit 1
 fi
 '''

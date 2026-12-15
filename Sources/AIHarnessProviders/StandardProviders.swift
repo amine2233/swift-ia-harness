@@ -1,5 +1,6 @@
 import AIHarness
 import AnyLanguageModel
+import AsyncHTTPClient
 import Foundation
 
 extension AIProviderRegistry {
@@ -12,7 +13,8 @@ extension AIProviderRegistry {
     public static func standard(
         claudeExecutable: String = "claude",
         disabled: Set<AIProviderKind> = [],
-        logger: any AILogger = NoopAILogger()
+        logger: any AILogger = NoopAILogger(),
+        httpClient: HTTPClient = HarnessHTTP.client
     ) -> AIProviderRegistry {
         var registry = AIProviderRegistry(disabled: disabled)
         registry.register(.apple) { config in
@@ -38,7 +40,8 @@ extension AIProviderRegistry {
                 return AnthropicLanguageModel(
                     baseURL: url(config.baseURL, default: "https://api.anthropic.com/v1"),
                     apiKey: key,
-                    model: config.model
+                    model: config.model,
+                    session: httpClient
                 )
             }
         }
@@ -47,7 +50,8 @@ extension AIProviderRegistry {
                 OpenAILanguageModel(
                     baseURL: url(config.baseURL, default: "https://api.openai.com/v1"),
                     apiKey: config.apiKey ?? "",
-                    model: config.model
+                    model: config.model,
+                    session: httpClient
                 )
             }
         }
@@ -58,7 +62,8 @@ extension AIProviderRegistry {
                 return GeminiLanguageModel(
                     baseURL: url(config.baseURL, default: "https://generativelanguage.googleapis.com/v1beta"),
                     apiKey: key,
-                    model: config.model
+                    model: config.model,
+                    session: httpClient
                 )
             }
         }
@@ -66,7 +71,8 @@ extension AIProviderRegistry {
             AnyLanguageModelProvider(config: config, logger: logger) {
                 OllamaLanguageModel(
                     baseURL: url(config.baseURL, default: "http://127.0.0.1:11434"),
-                    model: config.model
+                    model: config.model,
+                    session: httpClient
                 )
             }
         }
@@ -85,4 +91,17 @@ extension AIProviderRegistry {
 
 private func url(_ configured: String?, default fallback: String) -> URL {
     URL(string: configured ?? fallback) ?? URL(string: fallback)!
+}
+
+/// The HTTP client the standard providers use.
+public enum HarnessHTTP {
+    /// Fails fast when a host refuses connections (Ollama not running, wrong `base_url`) instead of
+    /// retrying the connection until the request deadline (60 s): `retryConnectionEstablishment` off,
+    /// 10 s connect timeout. Lives for the whole process.
+    public static let client: HTTPClient = {
+        var configuration = HTTPClient.Configuration()
+        configuration.timeout.connect = .seconds(10)
+        configuration.connectionPool.retryConnectionEstablishment = false
+        return HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup, configuration: configuration)
+    }()
 }

@@ -20,6 +20,7 @@ let package = Package(
             from: "0.13.0",
             traits: ["AsyncHTTPClient"]
         ),
+        .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0"),
         // `swift package generate-documentation` (DocC → GitHub Pages, see mise.toml)
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0")
     ],
@@ -27,7 +28,11 @@ let package = Package(
         .target(name: "AIHarness"),
         .target(
             name: "AIHarnessProviders",
-            dependencies: ["AIHarness", .product(name: "AnyLanguageModel", package: "AnyLanguageModel")]
+            dependencies: [
+                "AIHarness",
+                .product(name: "AnyLanguageModel", package: "AnyLanguageModel"),
+                .product(name: "AsyncHTTPClient", package: "async-http-client")
+            ]
         ),
         .target(name: "AIHarnessWire", dependencies: ["AIHarness"]),
         .target(name: "AIHarnessClient", dependencies: ["AIHarness", "AIHarnessWire"]),

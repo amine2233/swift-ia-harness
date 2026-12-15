@@ -69,7 +69,7 @@ extension HTTPStatus {
         case "AI_TIMEOUT": .gatewayTimeout
         // the server's own provider setup is wrong: not the caller's fault
         case "AI_CONFIG_INVALID": .internalServerError
-        case "AI_UNAUTHORIZED", "AI_MODEL_NOT_FOUND", "AI_INVALID_REQUEST", "AI_NETWORK", "AI_PROVIDER", "AI_BAD_OUTPUT":
+        case "AI_UNAUTHORIZED", "AI_QUOTA_EXCEEDED", "AI_MODEL_NOT_FOUND", "AI_INVALID_REQUEST", "AI_NETWORK", "AI_PROVIDER", "AI_BAD_OUTPUT":
             .badGateway
         case "INVALID_REQUEST": .badRequest
         case "CANCELLED": HTTPStatus(statusCode: 499, reasonPhrase: "Client Closed Request")

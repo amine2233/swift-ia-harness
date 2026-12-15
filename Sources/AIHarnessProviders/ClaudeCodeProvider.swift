@@ -62,6 +62,7 @@ public struct ClaudeCodeProvider: AIProvider {
                                 .partialSnapshot(typed) { continuation.yield(.snapshot(partial)) }
                         }
                     }
+                    try Task.checkCancellation() // a cancelled run is not a failure
                     guard finished else { throw AIProviderError.badResponse("claude ended without a result") }
 
                     log.debug("claude finished", ["duration_ms": String(Int(Date().timeIntervalSince(started) * 1_000))])
@@ -139,7 +140,11 @@ public struct ClaudeCodeProvider: AIProvider {
         return (
             json,
             CompletionUsage(
-                inputTokens: usage?["input_tokens"] as? Int,
+                // the CLI reports cached prompt tokens separately: count them as input
+                inputTokens: usage.map { usage in
+                    ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+                        .compactMap { usage[$0] as? Int }.reduce(0, +)
+                },
                 outputTokens: usage?["output_tokens"] as? Int,
                 costUSD: object["total_cost_usd"] as? Double
             )
