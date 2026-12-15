@@ -243,6 +243,33 @@ let generator = StructuredGenerator(config: source, registry: .standard(logger: 
 - The SwiftUI views of the iOS example are only compiled by the macOS CI job (not on Linux).
 - GitHub Pages needs a public repository or a paid plan.
 
+## Roadmap: what AnyLanguageModel offers that is not used yet
+
+Ordered by impact (1–3 first):
+
+1. **Visible reasoning** — stream the model's reasoning as a "thinking" stage: shows that slow reasoning models
+   (Bonsai, DeepSeek) are working instead of staying silent, and lets UIs display it. Upstream, only the
+   Anthropic provider surfaces reasoning so far.
+2. **In-app local models, no LM Studio** — AnyLanguageModel's `Llama` (GGUF, e.g. Bonsai), `MLX` (Apple
+   silicon, Mac and recent iPhones) and `CoreML` traits, as separate products (`AIHarnessLlama`,
+   `AIHarnessMLX`…) because their dependencies are heavy.
+3. **Image input** — draft a ticket from a screenshot or a photo (iOS camera/photos) with vendors that accept
+   images (OpenAI, Anthropic, Gemini…).
+4. **Multi-turn sessions** — keep the transcript to refine a draft ("split it", "more formal") instead of
+   starting over.
+5. **Native Swift tools** — expose app functions (read the current board, search existing tickets) as tools,
+   without an MCP server.
+6. **Dynamic instructions** — change instructions and tools per request from app state (active board, enabled
+   skills) without rebuilding the session.
+7. **Vendor-specific options** — OpenAI reasoning effort, Anthropic thinking budget, temperature, seed… exposed
+   per provider in the config (`GenerationOptions[custom:]`).
+8. **Exact cost with caching** — use cached-token counts for cache-discounted pricing (Anthropic, OpenAI).
+9. **Apple Private Cloud Compute** — Apple's larger server model with on-device-grade privacy (iOS/macOS 27 and
+   an entitlement; needs the Swift 6.4 toolchain, see Known limitations).
+10. **Open Responses API** — the newer response format some vendors expose (OpenAI, OpenRouter…).
+
+Also pending: MCP for the Antigravity CLI, OAuth sign-in (Hugging Face, OpenRouter), publishing the DocC site.
+
 ## Design decisions
 
 The reasons behind the structure — dependency-free core, provider modules, typed errors and retries, secrets and
