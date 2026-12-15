@@ -1,0 +1,77 @@
+# Architecture decisions
+
+Why the package is shaped this way. Each entry: the decision, then the reason.
+
+## Core and modules
+
+**The core (`AIHarness`) has no dependency beyond Foundation.** It defines the contracts — tasks, providers,
+modules, configuration, errors, logging, `.mcp.json` — so a server, an app or a test can depend on it alone.
+
+**Providers are modules, one product per dependency footprint** (`AIHarnessAnyLanguageModel`,
+`AIHarnessClaudeCode`, `AIHarnessCodex`, `AIHarnessAntigravity`, `AIHarnessMCP`); `AIHarnessProviders` re-exports
+them. A CLI-only server never builds AnyLanguageModel; an app without MCP never builds the MCP SDK.
+
+**A kind is described, not hard-coded.** ``AIProviderDescriptor`` carries the transport, whether a key is needed
+(and whether it becomes optional on a local network), pricing and the default base URL; the registry answers from
+the installed modules.
+
+## Generation
+
+**One task = one JSON object.** A ``StructuredTask`` owns its prompt, schema and validation; the generator streams
+partial JSON (``JSONCompleter``) so UIs can show a live preview, and validates the final answer.
+
+**Configuration is read on every call.** Editing a file, a `.env` or the Keychain applies to the next request,
+without a restart.
+
+**Errors are typed and actionable.** Every failure becomes a ``GenerationError`` with a stable code, retryability
+and a suggestion. Transient failures are retried with backoff — only while nothing has been streamed, so a client
+never sees two half answers. Billing problems (`AI_QUOTA_EXCEEDED`) are never retried.
+
+**Timeouts are parameters.** Generator defaults (``GenerationPolicy``), overridden per provider (`timeout`,
+`first_token_timeout`): local reasoning models can think for minutes, cloud APIs should not.
+
+**Servers keep quiet streams alive.** An SSE comment every few seconds keeps proxies from dropping a stream while
+a model thinks, and reveals clients that left (their generation is cancelled).
+
+## Secrets and privacy
+
+**Secrets never live in configuration files.** A provider names its variable (`api_key_env`); values come from the
+environment, a `.env`, or the Keychain on Apple platforms. `.mcp.json` uses `${VAR}` the same way.
+
+**Logs never contain content.** Prompts, answers, tool arguments and results, keys: never logged — only ids,
+models, sizes, timings, tokens, costs and error codes. Tests check it.
+
+## Skills
+
+**Skills follow the `SKILL.md` convention** (Claude Code, Codex), discovered in `.agents/skills` from `$HOME` down
+to the working directory — only those folders, the closest wins.
+
+**The server owns its catalog; clients send names.** Defaults per server/task, an allowlist of requestable names,
+limits. A client never sends skill content: it would be an injection channel and would make results depend on
+app versions. On iOS without a server, skills ship with the app and the user may add their own.
+
+**Skills are injected in the instructions**, after the task's own rules, so they work with every provider,
+CLIs included.
+
+## MCP
+
+**`.mcp.json` follows Claude Code's format and scopes** (user `~/.mcp.json` < project `.mcp.json` < explicit
+files). There is no recursive lookup: MCP servers start processes, so where they come from must stay obvious.
+
+**MCP is opt-in per provider** (`mcp_servers`). CLIs use their native support (Claude Code `--mcp-config` with only
+those servers' tools allowed; Codex `-c mcp_servers.*` with those tools pre-approved). HTTP providers get the tools
+through AnyLanguageModel's tool loop and the MCP Swift SDK, bounded by a tool-call limit. iOS uses remote
+servers only.
+
+## Models
+
+**Each module lists its vendor's models; each provider may restrict the choice** (`models`). Clients pick a model
+per request among those; anything else is rejected (422) before calling the vendor.
+
+## Not adopted
+
+- **The generated LiteLLM OpenAPI client**: its chat-completion request only declares `model` and `messages`
+  (no `response_format`, no `stream`), so no structured output and no live preview. LiteLLM is served by the
+  OpenAI-protocol `litellm` kind instead.
+- **A swift.org toolchain on macOS CI**: it must match the Xcode SDK (FoundationModels), so macOS uses Xcode's Swift
+  and mise installs Swift on Linux only.

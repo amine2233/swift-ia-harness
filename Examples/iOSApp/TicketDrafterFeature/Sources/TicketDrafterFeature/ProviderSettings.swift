@@ -11,6 +11,8 @@ public struct ProviderEntry: Codable, Equatable, Identifiable, Sendable {
     public var baseURL: String?
     /// Max seconds for a draft (nil = app default); raise it for slow local models.
     public var timeoutSeconds: Double?
+    /// MCP servers (Settings › MCP servers) this provider may use.
+    public var mcpServers: [String] = []
 
     public init(
         id: String, kind: AIProviderKind, name: String, model: String, baseURL: String? = nil,
@@ -22,6 +24,24 @@ public struct ProviderEntry: Codable, Equatable, Identifiable, Sendable {
         self.model = model
         self.baseURL = baseURL
         self.timeoutSeconds = timeoutSeconds
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, name, model, baseURL, timeoutSeconds, mcpServers
+    }
+
+    /// Tolerates settings saved by older versions (fields added later are optional).
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            kind: try container.decode(AIProviderKind.self, forKey: .kind),
+            name: try container.decode(String.self, forKey: .name),
+            model: try container.decode(String.self, forKey: .model),
+            baseURL: try container.decodeIfPresent(String.self, forKey: .baseURL),
+            timeoutSeconds: try container.decodeIfPresent(Double.self, forKey: .timeoutSeconds)
+        )
+        self.mcpServers = try container.decodeIfPresent([String].self, forKey: .mcpServers) ?? []
     }
 
     /// A token is required (false for local OpenAI-compatible servers).
@@ -128,6 +148,7 @@ public final class ProviderSettings {
 
     /// The models the provider offers (fetched with its saved token), default first.
     public func availableModels(for id: String) async throws -> [AIModelInfo] {
+        // listing never needs tools: no MCP source here
         let generator = StructuredGenerator(config: configSource(for: id), registry: .standard(logger: AppLogging.shared.ai))
         return try await generator.models(providerId: id)
     }
@@ -150,7 +171,8 @@ public final class ProviderSettings {
                 id: entry.id, kind: entry.kind, name: entry.name, model: entry.model, baseURL: entry.baseURL,
                 apiKey: try tokens.token(for: entry.id),
                 // one setting covers both: a slow model may also be slow to start
-                timeoutSeconds: entry.timeoutSeconds, firstTokenTimeoutSeconds: entry.timeoutSeconds
+                timeoutSeconds: entry.timeoutSeconds, firstTokenTimeoutSeconds: entry.timeoutSeconds,
+                mcpServers: entry.mcpServers
             )
         }
         let config = try AIConfig(providers: configs, defaultProviderId: focus ?? defaultProviderId)

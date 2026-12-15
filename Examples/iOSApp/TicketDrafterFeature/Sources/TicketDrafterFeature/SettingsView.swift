@@ -7,6 +7,7 @@ import SwiftUI
 public struct SettingsView: View {
     @Bindable var settings: ProviderSettings
     var skills: SkillSettings?
+    var mcp: MCPSettings?
     var serverSkills: [ServerSkill]?
     @Binding var enabledServerSkills: Set<String>
     /// The server to pick a provider/model from (Server mode only).
@@ -18,6 +19,7 @@ public struct SettingsView: View {
     public init(
         settings: ProviderSettings,
         skills: SkillSettings? = nil,
+        mcp: MCPSettings? = nil,
         serverSkills: [ServerSkill]? = nil,
         enabledServerSkills: Binding<Set<String>> = .constant([]),
         serverClient: GenerationClient? = nil
@@ -25,6 +27,7 @@ public struct SettingsView: View {
         self.serverClient = serverClient
         self.settings = settings
         self.skills = skills
+        self.mcp = mcp
         self.serverSkills = serverSkills
         self._enabledServerSkills = enabledServerSkills
     }
@@ -88,6 +91,16 @@ public struct SettingsView: View {
                 }
             }
 
+            if let mcp {
+                Section("Tools") {
+                    NavigationLink {
+                        MCPServersView(mcp: mcp)
+                    } label: {
+                        LabeledContent("MCP servers", value: "\(mcp.names.count)")
+                    }
+                }
+            }
+
             Section("Diagnostics") {
                 NavigationLink("Logs") { LogsView() }
             }
@@ -98,10 +111,10 @@ public struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .navigationDestination(for: String.self) { id in
-            ProviderDetailView(settings: settings, providerId: id)
+            ProviderDetailView(settings: settings, providerId: id, mcp: mcp)
         }
         .sheet(isPresented: $adding) {
-            NavigationStack { ProviderDetailView(settings: settings, providerId: nil) }
+            NavigationStack { ProviderDetailView(settings: settings, providerId: nil, mcp: mcp) }
         }
     }
 }
@@ -110,6 +123,7 @@ public struct SettingsView: View {
 struct ProviderDetailView: View {
     @Bindable var settings: ProviderSettings
     let providerId: String?
+    var mcp: MCPSettings?
     @Environment(\.dismiss) private var dismiss
 
     @State private var entry = ProviderEntry(id: "", kind: .openai, name: "", model: "")
@@ -177,6 +191,23 @@ struct ProviderDetailView: View {
                 } footer: {
                     Text("Saved in the Keychain when you tap Save, and used from the next draft on. "
                         + "To change it, paste a new one and Save; leave it empty to keep the current one.")
+                }
+            }
+
+            if let mcp, !mcp.names.isEmpty, entry.kind.supportsMCPTools {
+                Section {
+                    ForEach(mcp.names, id: \.self) { name in
+                        Toggle(name, isOn: Binding(
+                            get: { entry.mcpServers.contains(name) },
+                            set: { on in
+                                if on { entry.mcpServers.append(name) } else { entry.mcpServers.removeAll { $0 == name } }
+                            }
+                        ))
+                    }
+                } header: {
+                    Text("MCP servers")
+                } footer: {
+                    Text("Tools this provider may call while drafting. Saved with the provider.")
                 }
             }
 

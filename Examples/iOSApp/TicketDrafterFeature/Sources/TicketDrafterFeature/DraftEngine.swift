@@ -72,9 +72,12 @@ public struct LocalDraftEngine: DraftEngine {
 
     /// Calls the vendor directly with the token saved in Settings › Providers (bring your own key).
     /// Settings are read on every draft, so a new token or default applies immediately.
-    public static func direct(settings: ProviderSettings, logger: any AILogger = NoopAILogger()) -> LocalDraftEngine {
+    /// `mcp`: the MCP servers providers may use (Settings › MCP servers); remote servers only on iOS.
+    public static func direct(
+        settings: ProviderSettings, mcp: MCPConfigSource? = nil, logger: any AILogger = NoopAILogger()
+    ) -> LocalDraftEngine {
         LocalDraftEngine(generator: StructuredGenerator(
-            config: settings.configSource, registry: .standard(logger: logger), logger: logger
+            config: settings.configSource, registry: .standard(logger: logger, mcp: mcp), logger: logger
         ))
     }
 

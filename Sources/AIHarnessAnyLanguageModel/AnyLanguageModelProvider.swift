@@ -13,15 +13,29 @@ public struct AnyLanguageModelProvider: AIProvider {
     public let config: AIProviderConfig
     private let make: @Sendable () throws -> any LanguageModel
     private let log: ScopedAILogger
+    /// Opens the tools (MCP servers) for one call; nil = no tools.
+    private let openTools: (@Sendable () async throws -> any AIToolSession)?
+    /// Max tool calls in one generation (then the model is told to answer).
+    private let maxToolCalls: Int
 
     public init(
         config: AIProviderConfig,
         logger: any AILogger = NoopAILogger(),
+        tools: (@Sendable () async throws -> any AIToolSession)? = nil,
+        maxToolCalls: Int = 8,
         model: @escaping @Sendable () throws -> any LanguageModel
     ) {
         self.config = config
         self.make = model
         self.log = logger.scoped(AILogSource.providers)
+        self.openTools = tools
+        self.maxToolCalls = maxToolCalls
+    }
+
+    private func session(_ model: any LanguageModel, instructions: String, tools: [any Tool]) -> LanguageModelSession {
+        let session = LanguageModelSession(model: model, tools: tools, instructions: instructions)
+        if !tools.isEmpty { session.toolExecutionDelegate = ToolCallGuard(maxCalls: maxToolCalls, log: log) }
+        return session
     }
 
     public func stream(_ request: CompletionRequest) -> AsyncThrowingStream<CompletionEvent, any Error> {
@@ -29,25 +43,34 @@ public struct AnyLanguageModelProvider: AIProvider {
             let task = Task {
                 let meta: AILogMetadata = ["provider": config.id, "kind": config.kind.rawValue, "model": config.model]
                 let started = Date()
+                var toolSession: (any AIToolSession)?
                 do {
                     let model = try make()
+                    if let openTools {
+                        do {
+                            toolSession = try await openTools()
+                        } catch let error as AIProviderError {
+                            throw error
+                        } catch {
+                            throw AIProviderError.toolFailed(Self.describe(error))
+                        }
+                        log.debug("tools ready", meta.merging(["tools": String(toolSession?.tools.count ?? 0)]) { $1 })
+                    }
+                    let tools = toolSession?.tools ?? []
                     var options = GenerationOptions()
                     options.maximumResponseTokens = request.maxTokens
                     let final: GeneratedContent?
                     let usage: CompletionUsage
                     if let schema = Self.generationSchema(request.schema) {
                         log.debug("request (guided generation)", meta)
-                        let session = LanguageModelSession(model: model, instructions: request.system)
+                        let session = session(model, instructions: request.system, tools: tools)
                         (final, usage) = try await Self.pump(
                             session.streamResponse(to: Prompt(request.prompt), schema: schema, options: options),
                             into: continuation
                         )
                     } else {
                         log.notice("schema not expressible as a GenerationSchema: plain text + JSON extraction", meta)
-                        let session = LanguageModelSession(
-                            model: model,
-                            instructions: Self.plainInstructions(request)
-                        )
+                        let session = session(model, instructions: Self.plainInstructions(request), tools: tools)
                         (final, usage) = try await Self.pump(
                             session.streamResponse(to: Prompt(request.prompt), options: options),
                             into: continuation
@@ -66,15 +89,21 @@ public struct AnyLanguageModelProvider: AIProvider {
                         "json_bytes": String(json.count)
                     ]) { $1 })
                     continuation.yield(.done(json: json, model: config.model))
+                    await toolSession?.close()
                     continuation.finish()
                 } catch is CancellationError {
+                    await toolSession?.close()
                     continuation.finish(throwing: CancellationError())
                 } catch let error as AIProviderError {
+                    await toolSession?.close()
                     log.error("provider error", meta.merging(["error": error.localizedDescription]) { $1 })
                     continuation.finish(throwing: error)
                 } catch {
-                    // HTTP status, URLError, timeouts… → typed AIProviderError (unauthorized, rateLimited, …)
-                    let classified = AIProviderError.classify(error)
+                    await toolSession?.close()
+                    // a tool that threw past the model (ALM's ToolCallError) is a tool failure
+                    let classified = String(describing: type(of: error)).contains("ToolCallError")
+                        ? AIProviderError.toolFailed(Self.describe(error))
+                        : AIProviderError.classify(error) // HTTP status, URLError, timeouts… → typed errors
                     log.error("request failed", meta.merging([
                         "error": classified.localizedDescription, "retryable": String(classified.isRetryable)
                     ]) { $1 })

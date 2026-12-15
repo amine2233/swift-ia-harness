@@ -50,6 +50,8 @@ public enum AILogSource {
     public static let client = "AIHarness.Client"
     /// The skill catalog.
     public static let skills = "AIHarness.Skills"
+    /// MCP connections and tool calls (HTTP providers).
+    public static let mcp = "AIHarness.MCP"
 }
 
 extension AILogger {

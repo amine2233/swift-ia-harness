@@ -11,10 +11,22 @@ public struct AnyLanguageModelModule: AIProviderModule {
     public let httpClient: HTTPClient
     /// Restrict to some kinds (nil = all).
     public let only: Set<AIProviderKind>?
+    /// Opens MCP tools for providers listing `mcp_servers` (`AIHarnessMCP.MCPToolSessionFactory`);
+    /// nil = such providers fail with a clear configuration error.
+    public let tools: (any AIToolSessionFactory)?
+    /// Max tool calls per generation.
+    public let maxToolCalls: Int
 
-    public init(httpClient: HTTPClient = HarnessHTTP.client, only: Set<AIProviderKind>? = nil) {
+    public init(
+        httpClient: HTTPClient = HarnessHTTP.client,
+        only: Set<AIProviderKind>? = nil,
+        tools: (any AIToolSessionFactory)? = nil,
+        maxToolCalls: Int = 8
+    ) {
         self.httpClient = httpClient
         self.only = only
+        self.tools = tools
+        self.maxToolCalls = maxToolCalls
     }
 
     /// The OpenAI-protocol kinds (one implementation, different defaults).
@@ -57,7 +69,19 @@ public struct AnyLanguageModelModule: AIProviderModule {
         default:
             throw AIProviderError.notConfigured("AnyLanguageModelModule does not serve kind '\(config.kind.rawValue)'")
         }
-        return AnyLanguageModelProvider(config: config, logger: context.logger, model: model)
+        let servers = try MCPConfigSource.servers(for: config, in: context)
+        var openTools: (@Sendable () async throws -> any AIToolSession)?
+        if !servers.isEmpty {
+            guard let tools else {
+                throw AIProviderError.notConfigured(
+                    "\(config.name) lists MCP servers: install the MCP module (AnyLanguageModelModule(tools: MCPToolSessionFactory()))"
+                )
+            }
+            openTools = { try await tools.open(servers: servers, context: context) }
+        }
+        return AnyLanguageModelProvider(
+            config: config, logger: context.logger, tools: openTools, maxToolCalls: maxToolCalls, model: model
+        )
     }
 
     static func appleModel() throws -> any LanguageModel {

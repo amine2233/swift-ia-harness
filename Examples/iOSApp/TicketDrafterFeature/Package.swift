@@ -25,7 +25,7 @@ let package = Package(
                 .product(name: "AIHarnessSkills", package: "swift-ia-harness")
             ],
             // skills shipped with the app: Resources/Skills/<name>/SKILL.md
-            resources: [.copy("Resources/Skills")]
+            resources: [.copy("Resources/Skills"), .copy("Resources/mcp.json")]
         ),
         .testTarget(name: "TicketDrafterFeatureTests", dependencies: ["TicketDrafterFeature"])
     ],

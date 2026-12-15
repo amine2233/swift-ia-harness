@@ -22,6 +22,8 @@ let package = Package(
         /// Skills (`SKILL.md`): sources (directories, `.agents/skills` from $HOME to the project, bundles,
         /// in-memory), a catalog with a selection policy, and `SkilledTask`. Core only.
         .library(name: "AIHarnessSkills", targets: ["AIHarnessSkills"]),
+        /// MCP tools for the AnyLanguageModel providers (stdio on macOS/Linux, HTTP everywhere).
+        .library(name: "AIHarnessMCP", targets: ["AIHarnessMCP"]),
         /// SSE frames shared by a server and its clients.
         .library(name: "AIHarnessWire", targets: ["AIHarnessWire"]),
         /// URLSession client that consumes those frames (iOS/macOS apps, CLIs).
@@ -35,6 +37,7 @@ let package = Package(
         ),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", "0.12.1" ..< "0.13.0"),
         // `swift package generate-documentation` (DocC → GitHub Pages, see mise.toml)
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0")
     ],
@@ -57,15 +60,25 @@ let package = Package(
             name: "AIHarnessProviders",
             dependencies: [
                 "AIHarness", "AIHarnessAnyLanguageModel", "AIHarnessClaudeCode", "AIHarnessCodex", "AIHarnessAntigravity",
+                "AIHarnessMCP",
                 .product(name: "AsyncHTTPClient", package: "async-http-client")
             ]
         ),
         .target(name: "AIHarnessSkills", dependencies: ["AIHarness"]),
+        .target(
+            name: "AIHarnessMCP",
+            dependencies: [
+                "AIHarness", "AIHarnessAnyLanguageModel",
+                .product(name: "AnyLanguageModel", package: "AnyLanguageModel"),
+                .product(name: "MCP", package: "swift-sdk")
+            ]
+        ),
         .target(name: "AIHarnessWire", dependencies: ["AIHarness"]),
         .target(name: "AIHarnessClient", dependencies: ["AIHarness", "AIHarnessWire"]),
         .testTarget(name: "AIHarnessTests", dependencies: ["AIHarness"]),
         .testTarget(name: "AIHarnessWireTests", dependencies: ["AIHarnessWire"]),
         .testTarget(name: "AIHarnessSkillsTests", dependencies: ["AIHarnessSkills"]),
+        .testTarget(name: "AIHarnessMCPTests", dependencies: ["AIHarnessMCP"], exclude: ["Fixtures"]),
         .testTarget(
             name: "AIHarnessProvidersTests",
             dependencies: [

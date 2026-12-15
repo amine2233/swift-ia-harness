@@ -29,6 +29,8 @@ public enum GenerationError: Error, Equatable, Sendable {
     case provider(String)
     /// The model answered, but the answer failed the task's validation.
     case badOutput(String)
+    /// A tool the model relies on (an MCP server) could not be reached or failed.
+    case toolFailed(String)
 
     public var code: String {
         switch self {
@@ -45,6 +47,7 @@ public enum GenerationError: Error, Equatable, Sendable {
         case .network: "AI_NETWORK"
         case .provider: "AI_PROVIDER"
         case .badOutput: "AI_BAD_OUTPUT"
+        case .toolFailed: "AI_TOOL_FAILED"
         }
     }
 
@@ -77,6 +80,7 @@ public enum GenerationError: Error, Equatable, Sendable {
         case .network: "Check the network connection and the provider's base URL."
         case .provider: "Try again in a moment."
         case .badOutput: "Try again, or use a more capable model."
+        case .toolFailed: "Check that the MCP server is reachable and configured (.mcp.json, token, URL)."
         }
     }
 
@@ -92,6 +96,7 @@ public enum GenerationError: Error, Equatable, Sendable {
         case let .timeout(message): self = .timeout(message)
         case let .network(message): self = .network(message)
         case let .badResponse(message): self = .badOutput(message)
+        case let .toolFailed(message): self = .toolFailed(message)
         case .unavailable, .request, .server: self = .provider(error.localizedDescription)
         }
     }
@@ -112,7 +117,7 @@ extension GenerationError: LocalizedError {
         case let .providerNotFound(id): "no AI provider '\(id)'"
         case let .configuration(message), let .invalidInput(message), let .unauthorized(message), let .quotaExceeded(message),
              let .modelNotFound(message), let .invalidRequest(message), let .timeout(message),
-             let .network(message), let .provider(message), let .badOutput(message):
+             let .network(message), let .provider(message), let .badOutput(message), let .toolFailed(message):
             message
         case let .rateLimited(retryAfter, message):
             retryAfter.map { "\(message) (retry in \(Int($0.rounded(.up)))s)" } ?? message

@@ -29,6 +29,7 @@ Vendors live in provider modules (`AIHarnessAnyLanguageModel`, `AIHarnessClaudeC
 ### Essentials
 
 - <doc:GettingStarted>
+- <doc:ArchitectureDecisions>
 - ``StructuredTask``
 - ``StructuredGenerator``
 - ``Generated``

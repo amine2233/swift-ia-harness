@@ -2,6 +2,7 @@
 @_exported import AIHarnessAnyLanguageModel
 @_exported import AIHarnessClaudeCode
 @_exported import AIHarnessCodex
+@_exported import AIHarnessMCP
 import AIHarness
 import AsyncHTTPClient
 import Foundation
@@ -40,7 +41,8 @@ extension AIProviderRegistry {
         httpClient: HTTPClient = HarnessHTTP.client
     ) -> [any AIProviderModule] {
         [
-            AnyLanguageModelModule(httpClient: httpClient),
+            // MCP tools for HTTP providers that list mcp_servers
+            AnyLanguageModelModule(httpClient: httpClient, tools: MCPToolSessionFactory()),
             ClaudeCodeModule(executable: claudeExecutable),
             CodexModule(executable: codexExecutable),
             AntigravityModule(executable: antigravityExecutable)

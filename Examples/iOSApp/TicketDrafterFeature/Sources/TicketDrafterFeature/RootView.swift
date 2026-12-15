@@ -21,6 +21,7 @@ public struct RootView: View {
     @FocusState private var serverFieldFocused: Bool
     @State private var settings = ProviderSettings()
     @State private var skills = SkillSettings()
+    @State private var mcp = MCPSettings()
     @State private var serverSkills: [ServerSkill]?
     @AppStorage("serverSkills") private var enabledServerSkillsRaw = ""
     @State private var showingSettings = false
@@ -74,10 +75,10 @@ public struct RootView: View {
                     }
                 }
         }
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: updateEngine) {
             NavigationStack {
                 SettingsView(
-                    settings: settings, skills: skills,
+                    settings: settings, skills: skills, mcp: mcp,
                     serverSkills: source == .server ? serverSkills : nil,
                     enabledServerSkills: enabledServerSkills,
                     serverClient: source == .server ? serverClient : nil
@@ -140,7 +141,9 @@ public struct RootView: View {
             }
         case .direct:
             // reads Settings › Providers (and the Keychain) on every draft: a new token applies at once
-            model.engine = LocalDraftEngine.direct(settings: settings, logger: logger).with { [skills] in await skills.catalog }
+            // MCP servers enabled per provider (Settings › Providers), remote ones on iOS
+            model.engine = LocalDraftEngine.direct(settings: settings, mcp: mcp.source, logger: logger)
+                .with { [skills] in await skills.catalog }
         case .onDevice:
             model.engine = LocalDraftEngine.appleOnDevice(logger: logger).with { [skills] in await skills.catalog }
         case .demo:

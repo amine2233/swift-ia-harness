@@ -28,6 +28,7 @@ types, validate the result, and know what it cost. Works on a server (Linux/macO
 | `AIHarnessCodex` | core only | `CodexModule`: `codex_cli` (`codex exec`, macOS/Linux) |
 | `AIHarnessAntigravity` | core only | `AntigravityModule`: `antigravity` (Gemini via `agy --print`, macOS/Linux) |
 | `AIHarnessProviders` | all of the above | re-exports them + `AIProviderRegistry.standard()` |
+| `AIHarnessMCP` | MCP Swift SDK, `AIHarnessAnyLanguageModel` | `MCPToolSessionFactory`: MCP tools for the HTTP providers (stdio on macOS/Linux, HTTP everywhere), `MCPToolPolicy` |
 | `AIHarnessSkills` | core only | `SKILL.md` skills: sources (`.agents/skills` from `$HOME` to the project, folders, app bundle, memory), `SkillCatalog` + parametrable `SkillPolicy`, `task.with(skills:)` |
 | `AIHarnessWire` | `AIHarness` | `GenerationFrame` SSE contract (`stage`/`text`/`partial`/`usage`/`result`/`error`) + SSE codec |
 | `AIHarnessClient` | `AIHarnessWire` | `GenerationClient`: URLSession client that streams those frames (iOS/macOS; buffered on Linux) |
@@ -171,7 +172,11 @@ A provider opts in with `mcp_servers: [board]` (none by default). Status:
 | `claude_code` | ✅ tested | temporary `--mcp-config` + `--strict-mcp-config`, only `mcp__<server>` tools allowed, built-in tools stay off |
 | `codex_cli` | ✅ tested | `-c mcp_servers.<name>.*`, that server's tools pre-approved, read-only sandbox |
 | `antigravity` | not yet (clear error) | |
-| HTTP providers (Anthropic, OpenAI-compatible, LiteLLM…) | next step | tool loop through an MCP client (remote servers only on iOS) |
+| HTTP providers (Anthropic, OpenAI-compatible, Gemini, Ollama, LiteLLM, Apple…) | ✅ tested with DeepSeek | `AIHarnessMCP`: MCP Swift SDK + AnyLanguageModel tool loop, tools named `<server>__<tool>`, max tool calls per generation (8) |
+
+Unreachable servers fail fast with `AI_TOOL_FAILED`; a tool's error result goes back to the model. On iOS,
+Settings › MCP servers lists the app's bundled `mcp.json` and the user's own remote servers (token in the
+Keychain); each provider enables the servers it may use.
 
 Logs show which server/tool was called and its status, never arguments or results.
 
@@ -226,6 +231,12 @@ let generator = StructuredGenerator(config: source, registry: .standard(logger: 
   level from `LOG_LEVEL` / `--log`). A file that cannot be opened falls back to the console with a warning.
 - **iOS:** OSLog + `Library/Logs/TicketDrafter/app.log` + memory; **Settings › Logs** shows them live, filters by
   level, shares the file, clears.
+
+## Design decisions
+
+The reasons behind the structure — dependency-free core, provider modules, typed errors and retries, secrets and
+logging rules, skills ownership, MCP scopes, what was not adopted — are recorded in the DocC article
+[Architecture decisions](Sources/AIHarness/AIHarness.docc/ArchitectureDecisions.md).
 
 ## Documentation
 

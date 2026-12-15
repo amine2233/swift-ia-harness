@@ -105,12 +105,15 @@ public enum AIProviderError: Error, Equatable, Sendable {
     case network(String)
     /// 5xx on the vendor side.
     case server(status: Int, String)
+    /// A tool (MCP server) could not be reached or failed in a way the model could not recover from.
+    case toolFailed(String)
 
     /// Worth trying again unchanged (after a delay).
     public var isRetryable: Bool {
         switch self {
         case .unavailable, .rateLimited, .timeout, .network, .server: true
-        case .notConfigured, .request, .badResponse, .unauthorized, .modelNotFound, .invalidRequest, .quotaExceeded: false
+        case .notConfigured, .request, .badResponse, .unauthorized, .modelNotFound, .invalidRequest, .quotaExceeded,
+             .toolFailed: false
         }
     }
 }
@@ -130,6 +133,7 @@ extension AIProviderError: LocalizedError {
         case let .timeout(reason): "provider timed out: \(reason)"
         case let .network(reason): "cannot reach the provider: \(reason)"
         case let .server(status, reason): "provider server error \(status): \(reason)"
+        case let .toolFailed(reason): "tool failed: \(reason)"
         }
     }
 }

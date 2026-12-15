@@ -138,10 +138,14 @@ public struct MCPConfig: Codable, Equatable, Sendable {
 /// (`<project>/.mcp.json`) < explicit files (later wins on a name clash). Read on every call.
 public struct MCPConfigSource: Sendable {
     public let files: [URL]
+    /// Configurations held in memory (an app's bundled `mcp.json` already decoded, servers the user
+    /// added in settings), merged after the files.
+    public let inline: [MCPConfig]
     public let environment: [String: String]
 
-    public init(files: [URL], environment: [String: String] = ProcessInfo.processInfo.environment) {
+    public init(files: [URL] = [], inline: [MCPConfig] = [], environment: [String: String] = ProcessInfo.processInfo.environment) {
         self.files = files
+        self.inline = inline
         self.environment = environment
     }
 
@@ -163,6 +167,11 @@ public struct MCPConfigSource: Sendable {
         var merged = MCPConfig()
         for file in files where FileManager.default.fileExists(atPath: file.path) {
             for (name, spec) in try MCPConfig.load(file).servers {
+                merged.servers[name] = spec
+            }
+        }
+        for config in inline {
+            for (name, spec) in config.servers {
                 merged.servers[name] = spec
             }
         }
