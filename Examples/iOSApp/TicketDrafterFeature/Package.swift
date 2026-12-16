@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.3
 import PackageDescription
 
 // MARK: - Traits (Xcode projects cannot enable package traits: this local package does it for the app)

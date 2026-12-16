@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.3
 import PackageDescription
 
 /// In-process model traits (heavy, Apple-only). Left out when `HARNESS_DOCS=1`: the DocC plugin builds with

@@ -235,7 +235,7 @@ let generator = StructuredGenerator(config: source, registry: .standard(logger: 
 ## Swift versions, platforms and traits
 
 Optional features are gated like AnyLanguageModel: by compiler version, SDK and package traits — everything else
-compiles everywhere (Swift 6.2+, Linux, macOS, iOS, visionOS). `AIHarnessFeatures.compiled` tells what a build has.
+compiles everywhere (Swift 6.3+, Linux, macOS, iOS, visionOS). `AIHarnessFeatures.compiled` tells what a build has.
 
 | Kind / feature | Compiled when |
 | --- | --- |
@@ -255,16 +255,17 @@ mise run build-ios                      # iOS Simulator build (macOS + Xcode)
 `TicketDrafterFeature` does it — set `defaultHarnessTraits` in its `Package.swift`, or `HARNESS_TRAITS=Llama,MLX`
 for command-line builds). Step by step in DocC › Swift versions, platforms and traits.
 
-Minimum toolchain: **Swift 6.2 everywhere** (Xcode 26+ on Apple platforms; on Linux prefer 6.2.1+, as 6.2.0's
-SwiftPM mis-resolves trait-conditional dependencies). Swift 6.1 is not supported.
+Minimum toolchain: **Swift 6.3 everywhere** (`swift-tools-version: 6.3`; Xcode 26.4+ on Apple platforms), because
+AnyLanguageModel 1.x — which the harness uses since 2026-12-16 — requires it. Swift 6.2 and older are not supported
+(the last harness commit for Swift 6.2 is `ed79ddb`, on AnyLanguageModel 0.16; see DocC › Architecture decisions).
 
-CI: `ci.yml` (tests, Linux Swift 6.4 + macOS Xcode) and `compat.yml` (Swift 6.2.4/6.3.3 on Linux, traits on macOS,
+CI: `ci.yml` (tests, Linux Swift 6.3.3 + macOS Xcode 26.6 / Swift 6.3.3) and `compat.yml` (Swift 6.4.3 on Linux, traits on macOS,
 iOS Simulator with and without traits). Details: DocC › Swift versions, platforms and traits.
 
 ## Known limitations / TODO
 
 - **Re-test on macOS with Swift 6.4 (Xcode with the iOS/macOS 27 SDK).** CI's macOS job runs on `macos-26`
-  (Xcode 26, Swift 6.2), so AnyLanguageModel's `compiler(>=6.4)` code — FoundationModels 27 APIs such as
+  (Xcode 26.6, Swift 6.3.3), so AnyLanguageModel's `compiler(>=6.4)` code — FoundationModels 27 APIs such as
   `DynamicInstructions`, Apple Private Cloud Compute, Foundation Models conformers — is not compiled there.
   Switch `macos-runner` in `.github/workflows/ci.yml` (and run `mise run test` locally) once a runner/Xcode with
   Swift 6.4 is available. Note: with a swift.org 6.4 toolchain on an older Xcode SDK the build fails
@@ -445,7 +446,7 @@ with `HOST=0.0.0.0`). **On device** needs iOS 26 with Apple Intelligence enabled
 
 ## Develop
 
-Toolchain and tasks come from [`mise.toml`](mise.toml) (Swift 6.4.3, executor, assay):
+Toolchain and tasks come from [`mise.toml`](mise.toml) (Swift 6.3.3 on Linux, executor, assay):
 
 ```sh
 mise install

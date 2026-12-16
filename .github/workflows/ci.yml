@@ -17,7 +17,7 @@ jobs:
     uses: amine2233/ci-shared/.github/workflows/ci.yml@1.3.2
     with:
       enable-macos: true
-      # macos-15 arm64 runners were never acquired (capacity); macOS 26 ships Xcode 26 (Swift 6.2).
+      # macos-15 arm64 runners were never acquired (capacity); macOS 26 ships Xcode 26.6 (Swift 6.3.3).
       # TODO: switch to a macOS runner whose Xcode ships Swift 6.4 once available, to compile
       # AnyLanguageModel's `compiler(>=6.4)` paths (FoundationModels 27: DynamicInstructions,
       # Private Cloud Compute, Foundation Models conformers) — see README › Known limitations.

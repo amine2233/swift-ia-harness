@@ -20,11 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # latest patch of each minor (mise takes "6.2" literally = 6.2.0, whose SwiftPM mis-resolves
-        # trait-conditional dependencies such as EventSource → AsyncHTTPClient); 6.4 is covered by ci.yml.
-        # Not 6.1 on Linux: the 6.1.3 Linux toolchain fails to link libswiftObservation (used by
-        # AnyLanguageModel): "undefined reference to swift::threading::fatal". Swift 6.1 is Apple-only.
-        swift: ["6.2.4", "6.3.3"]
+        # ci.yml tests on Swift 6.3.3 (the minimum: AnyLanguageModel 1.x requires swift-tools-version 6.3,
+        # pinned in mise.toml); this job also builds the newer toolchain. mise takes versions literally.
+        swift: ["6.4.3"]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

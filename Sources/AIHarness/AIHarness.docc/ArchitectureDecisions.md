@@ -87,6 +87,14 @@ servers only.
 **Each module lists its vendor's models; each provider may restrict the choice** (`models`). Clients pick a model
 per request among those; anything else is rejected (422) before calling the vendor.
 
+## Toolchain and AnyLanguageModel version
+
+- **AnyLanguageModel 1.x (from 1.5.1), minimum Swift 6.3** (decided 2026-12-16). Every ALM 1.x release declares
+  `swift-tools-version: 6.3`, so following ALM's stable line means dropping Swift 6.2. The upgrade from 0.16 needed
+  no code change in the harness; tests and a live DeepSeek call were re-run on 1.5.1. Xcode 26.4+ (Swift 6.3) is
+  already the norm on Apple platforms; on Linux use Swift 6.3.3 or later. A project stuck on Swift 6.2 must pin a
+  harness commit from before this change (`ed79ddb`, AnyLanguageModel 0.16).
+
 ## Not adopted
 
 - **The generated LiteLLM OpenAPI client**: its chat-completion request only declares `model` and `messages`
@@ -94,5 +102,5 @@ per request among those; anything else is rejected (422) before calling the vend
   OpenAI-protocol `litellm` kind instead.
 - **A swift.org toolchain on macOS CI**: it must match the Xcode SDK (FoundationModels), so macOS uses Xcode's Swift
   and mise installs Swift on Linux only.
-  The macOS job runs on `macos-26` (Xcode 26, Swift 6.2): AnyLanguageModel's Swift 6.4 code paths
+  The macOS job runs on `macos-26` (Xcode 26.6, Swift 6.3.3): AnyLanguageModel's Swift 6.4 code paths
   (FoundationModels 27) are not compiled yet — **to re-test on macOS with Swift 6.4** when such a runner exists.
