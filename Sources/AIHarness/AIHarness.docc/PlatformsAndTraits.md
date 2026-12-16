@@ -8,12 +8,11 @@ Like AnyLanguageModel, optional features depend on the compiler, the SDK and pac
 compiles everywhere. `AIHarnessFeatures.compiled` (in `AIHarnessAnyLanguageModel`) reports what a build has, and
 kinds whose feature is missing are not served (a config using one fails with "not available in this build").
 
-Minimum toolchain: **Swift 6.2 on every platform** (`swift-tools-version: 6.2`; Xcode 26 or later on Apple
-platforms). Swift 6.1 is not supported: its Linux toolchain cannot link `libswiftObservation` (used by
-AnyLanguageModel). On Linux prefer 6.2.1+: the 6.2.0 SwiftPM mis-resolves trait-conditional dependencies
-(EventSource → AsyncHTTPClient).
+Minimum toolchain: **Swift 6.3 on every platform** (`swift-tools-version: 6.3`; Xcode 26.4 or later on Apple
+platforms). AnyLanguageModel 1.x declares `swift-tools-version: 6.3` in every release, so Swift 6.2 cannot resolve
+the package graph any more (see <doc:ArchitectureDecisions>).
 
-| | Swift 6.2–6.3 | Swift 6.4+ |
+| | Swift 6.3 | Swift 6.4+ |
 | --- | --- | --- |
 | Core, skills, wire, client, CLI providers, MCP | ✅ Linux, macOS, iOS, visionOS | ✅ |
 | HTTP providers (Anthropic, OpenAI-compatible, Gemini, Ollama, LiteLLM…) | ✅ everywhere | ✅ |
@@ -125,6 +124,6 @@ says "compiler ≥ 6.4" while the SDK lacks the FoundationModels 27 APIs. CI the
 
 ## Continuous integration
 
-- `ci.yml`: tests on Linux (Swift 6.4) and macOS (Xcode on `macos-26`).
-- `compat.yml`: builds with Swift 6.2.4 and 6.3.3 on Linux; with traits `MLX,Llama,CoreML` on macOS; for the iOS
+- `ci.yml`: tests on Linux (Swift 6.3.3, pinned in `mise.toml`) and macOS (Xcode 26.6 / Swift 6.3.3 on `macos-26`).
+- `compat.yml`: builds with Swift 6.4.3 on Linux; with traits `MLX,Llama,CoreML` on macOS; for the iOS
   Simulator (package and the iOS example's feature module), with and without traits (through the shim).

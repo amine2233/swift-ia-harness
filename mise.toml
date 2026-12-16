@@ -3,7 +3,7 @@
 
 [tools]
 # Linux only: on macOS the Xcode toolchain must match the SDK (FoundationModels), so CI uses Xcode's Swift.
-swift = { version = "6.4.3", os = ["linux"] }
+swift = { version = "6.3.3", os = ["linux"] }
 "github:executor-cli/executor" = "0.28.5"
 
 # The release tarball ships only the binary: `assay linter` aborts without the LinterKit resource bundle,
@@ -63,7 +63,7 @@ fi
 [tasks.build-swift]
 description = "Build the package and its tests with a given Swift toolchain (compatibility matrix)."
 usage = '''
-arg "<version>" help="Swift version installed with mise, e.g. 6.1, 6.2, 6.4"
+arg "<version>" help="Swift version installed with mise, e.g. 6.3.3, 6.4"
 '''
 run = '''
 #!/usr/bin/env bash

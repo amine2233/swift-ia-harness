@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.3
 import PackageDescription
 
 /// The examples' logging backend: `AILogger` → swift-log, fanned out to the console,
