@@ -60,10 +60,12 @@ jobs:
           tasks: build-ios
 
   ios-traits:
-    name: iOS Simulator build · traits MLX, Llama, CoreML
+    # Llama is covered on macOS: `swift build --triple …-ios-simulator` does not pick llama.cpp's binary
+    # xcframework slice ("no such module 'llama'"); Xcode does, but its resolver fails on trait graphs (SPM#9286).
+    name: iOS Simulator build · traits MLX, CoreML
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: amine2233/ci-shared/actions/mise-run@1.3.2
         with:
-          tasks: build-ios-traits MLX,Llama,CoreML
+          tasks: build-ios-traits MLX,CoreML

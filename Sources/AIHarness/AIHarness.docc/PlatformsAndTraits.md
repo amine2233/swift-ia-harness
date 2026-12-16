@@ -116,6 +116,13 @@ where unsupported instead of breaking the build:
 The Xcode toolchain must match its SDK: a swift.org 6.4 compiler with an older Xcode SDK fails, because the guard
 says "compiler ≥ 6.4" while the SDK lacks the FoundationModels 27 APIs. CI therefore uses Xcode's Swift on macOS.
 
+## Known tooling limits
+
+- `swift build --triple <arch>-apple-ios…-simulator` does not use llama.cpp's binary `xcframework` slice
+  ("no such module 'llama'"): build the `Llama` trait for iOS with Xcode (app project + local package shim).
+- Xcode's package resolver can fail on trait-conditional graphs ("exhausted attempts to resolve the dependencies
+  graph", swift-package-manager#9286); keep `AsyncHTTPClient` in explicit trait lists.
+
 ## Continuous integration
 
 - `ci.yml`: tests on Linux (Swift 6.4) and macOS (Xcode on `macos-26`).
