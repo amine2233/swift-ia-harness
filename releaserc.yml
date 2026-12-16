@@ -1,0 +1,7 @@
+version: 1
+content:
+  default_branch: main
+  default_repository: origin
+  tag_format: "${version}"
+  git_glob_patterns:
+    - "CHANGELOG.md"
