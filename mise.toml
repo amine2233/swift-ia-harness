@@ -102,7 +102,12 @@ set -euo pipefail
 xcodebuild -version
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 triple="$(uname -m)-apple-ios17.0-simulator"
-xcrun swift build --sdk "$sdk" --triple "$triple"
+if [[ -n "${usage_traits:-}" ]]; then
+    # the package itself with the traits, for iOS (proves the in-process backends compile for the simulator)
+    xcrun swift build --sdk "$sdk" --triple "$triple" --traits "AsyncHTTPClient,${usage_traits}"
+else
+    xcrun swift build --sdk "$sdk" --triple "$triple"
+fi
 cd Examples/iOSApp/TicketDrafterFeature
 HARNESS_TRAITS="${usage_traits:-}" xcrun swift build --sdk "$sdk" --triple "$triple"
 '''

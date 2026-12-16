@@ -12,17 +12,6 @@ let harnessTraits: [String] = Context.environment["HARNESS_TRAITS"].map {
     $0.split(separator: ",").map { String($0.filter { $0 != " " }) }.filter { !$0.isEmpty }
 } ?? defaultHarnessTraits
 
-// SwiftPM may fail to resolve trait-enabled graphs ("exhausted attempts to resolve the dependencies graph",
-// swift-package-manager#9286): declaring each trait's underlying package directly works around it.
-let traitWorkaroundDependencies: [Package.Dependency] = harnessTraits.flatMap { trait -> [Package.Dependency] in
-    switch trait {
-    case "MLX": [.package(url: "https://github.com/ml-explore/mlx-swift-lm", .upToNextMinor(from: "3.32.3"))]
-    case "Llama": [.package(url: "https://github.com/mattt/llama.swift", .upToNextMajor(from: "2.10549.0"))]
-    case "CoreML": [.package(url: "https://github.com/huggingface/swift-transformers", from: "1.0.0")]
-    default: []
-    }
-}
-
 // The default trait `AsyncHTTPClient` is always kept: disabling it from a dependent package makes SwiftPM fail to
 // resolve AnyLanguageModel's trait-conditional EventSource → AsyncHTTPClient product ("exhausted attempts to
 // resolve the dependencies graph", swift-package-manager#9286) — seen on macOS with both SwiftPM and Xcode.
@@ -45,7 +34,7 @@ let package = Package(
         rootHarnessDependency,
         .package(name: "TicketDraftKit", path: "../../TicketDraftKit"),
         .package(name: "HarnessLogging", path: "../../HarnessLogging")
-    ] + traitWorkaroundDependencies,
+    ],
     targets: [
         .target(
             name: "TicketDrafterFeature",
