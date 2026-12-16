@@ -140,7 +140,12 @@ public struct AnyLanguageModelModule: AIProviderModule {
 #endif
         case .coreML:
 #if CoreML
-            return { try await CoreMLLanguageModel(url: URL(fileURLWithPath: config.model)) }
+            return {
+                guard #available(macOS 15.0, iOS 18.0, tvOS 18.0, visionOS 2.0, watchOS 11.0, *) else {
+                    throw AIProviderError.unavailable("Core ML language models need iOS 18 / macOS 15 or later")
+                }
+                return try await CoreMLLanguageModel(url: URL(fileURLWithPath: config.model))
+            }
 #else
             throw missing("enable the `CoreML` package trait (Apple platforms)")
 #endif
