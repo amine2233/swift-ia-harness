@@ -21,3 +21,6 @@ jobs:
       main-library-name: AIHarness
       hosting-base-path: swift-ia-harness
       platform: macOS
+      # DocC is built with SwiftPM's docc plugin, not Xcode: Linux is enough, cheaper, and avoids
+      # swift-symbolgraph-extract failing on Xcode for modules importing AnyLanguageModel's macros.
+      macos-runner: ubuntu-24.04

@@ -1,6 +1,14 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+/// In-process model traits (heavy, Apple-only). Left out when `HARNESS_DOCS=1`: the DocC plugin builds with
+/// every trait enabled, which would pull MLX/llama.cpp (no Linux binaries) into the documentation build.
+let inProcessModelTraits: [(name: String, description: String)] = Context.environment["HARNESS_DOCS"] == "1" ? [] : [
+    ("MLX", "Run MLX models in-process (Apple silicon) — kind `mlx`"),
+    ("Llama", "Run GGUF models with llama.cpp in-process — kind `llama`"),
+    ("CoreML", "Run Core ML language models — kind `coreml`")
+]
+
 let package = Package(
     name: "swift-ia-harness",
     platforms: [.macOS(.v15), .iOS(.v17), .visionOS(.v1)],
@@ -31,26 +39,21 @@ let package = Package(
     ],
     // Optional in-process model backends, off by default (heavy, Apple platforms only).
     // Enable with `swift build --traits MLX,Llama` or `.package(..., traits: ["MLX"])`.
-    traits: [
-        .trait(name: "MLX", description: "Run MLX models in-process (Apple silicon) — kind `mlx`"),
-        .trait(name: "Llama", description: "Run GGUF models with llama.cpp in-process — kind `llama`"),
-        .trait(name: "CoreML", description: "Run Core ML language models — kind `coreml`"),
+    traits: Set(inProcessModelTraits.map { Trait(name: $0.name, description: $0.description) }).union([
         .trait(
             name: "AsyncHTTPClient",
             description: "HTTP through AsyncHTTPClient (required on Linux). Off: URLSession (Apple platforms only)."
         ),
         .default(enabledTraits: ["AsyncHTTPClient"])
-    ],
+    ]),
     dependencies: [
         .package(
             url: "https://github.com/huggingface/AnyLanguageModel.git",
             from: "0.13.0",
-            traits: [
-                .trait(name: "AsyncHTTPClient", condition: .when(traits: ["AsyncHTTPClient"])),
-                .trait(name: "MLX", condition: .when(traits: ["MLX"])),
-                .trait(name: "Llama", condition: .when(traits: ["Llama"])),
-                .trait(name: "CoreML", condition: .when(traits: ["CoreML"]))
-            ]
+            traits: Set(
+                [Package.Dependency.Trait(name: "AsyncHTTPClient", condition: .when(traits: ["AsyncHTTPClient"]))]
+                    + inProcessModelTraits.map { Package.Dependency.Trait(name: $0.name, condition: .when(traits: [$0.name])) }
+            )
         ),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),

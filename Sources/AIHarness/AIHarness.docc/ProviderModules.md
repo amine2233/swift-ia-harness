@@ -9,7 +9,7 @@ Providers come in modules (``AIProviderModule``). A module declares the kinds it
 whether a key is required (and whether it becomes optional on localhost or a private network), whether calls
 are free, the default base URL — and builds an ``AIProvider`` for a configured instance.
 
-``AIProviderRegistry/init(modules:disabled:logger:)`` installs modules; the registry then answers what the
+``AIProviderRegistry/init(modules:disabled:logger:mcp:)`` installs modules; the registry then answers what the
 generator and UIs need: ``AIProviderRegistry/make(_:)``, ``AIProviderRegistry/descriptors``,
 ``AIProviderRegistry/requiresAPIKey(_:)``, ``AIProviderRegistry/isFree(_:)``.
 

@@ -59,7 +59,7 @@ Vendors live in provider modules (`AIHarnessAnyLanguageModel`, `AIHarnessClaudeC
 
 ### Logging
 
-- <doc:Logging>
+- <doc:LoggingGuide>
 - ``AILogger``
 - ``AILogLevel``
 - ``AILogSource``

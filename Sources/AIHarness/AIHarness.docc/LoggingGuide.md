@@ -1,4 +1,4 @@
-# Logging
+# Logging guide
 
 One protocol for every part; any backend.
 

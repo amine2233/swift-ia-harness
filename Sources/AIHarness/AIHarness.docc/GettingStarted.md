@@ -50,7 +50,7 @@ let result = try await generator.generate(SentimentTask(text: "I love it"))
 print(result.output.label, result.usage.costUSD ?? 0)
 ```
 
-Use ``StructuredGenerator/stream(_:providerId:)`` instead of ``StructuredGenerator/generate(_:providerId:)``
+Use ``StructuredGenerator/stream(_:providerId:model:)`` instead of ``StructuredGenerator/generate(_:providerId:model:)``
 to show progress: stages, raw text, partial values while the model writes, usage, then the result.
 
 ## Test without a model

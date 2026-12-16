@@ -201,6 +201,8 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 rm -rf public
+# HARNESS_DOCS=1: the DocC plugin enables every trait; leave the in-process model traits out (see Package.swift)
+export HARNESS_DOCS=1
 swift package --allow-writing-to-directory public generate-documentation \
     --target AIHarness --target AIHarnessProviders --target AIHarnessAnyLanguageModel \
     --target AIHarnessClaudeCode --target AIHarnessCodex --target AIHarnessAntigravity \

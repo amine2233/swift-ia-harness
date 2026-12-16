@@ -5,7 +5,7 @@ Every provider module of the package in one import.
 ## Overview
 
 `import AIHarnessProviders` re-exports the four provider modules and adds
-``AIHarness/AIProviderRegistry/standard(claudeExecutable:codexExecutable:antigravityExecutable:disabled:logger:httpClient:)``:
+``AIHarness/AIProviderRegistry/standard(claudeExecutable:codexExecutable:antigravityExecutable:disabled:logger:httpClient:mcp:)``:
 
 ```swift
 let registry = AIProviderRegistry.standard(disabled: ["claude_code"], logger: logger)

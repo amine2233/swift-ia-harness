@@ -33,7 +33,7 @@ JSON extraction.
 
 ``HarnessHTTP/client`` is the shared `HTTPClient`: a refused connection (Ollama not running, wrong `base_url`)
 fails in about a second instead of the transport's 60-second connection retry loop. Pass your own with
-``AnyLanguageModelModule/init(httpClient:only:)``; `only:` restricts the kinds.
+``AnyLanguageModelModule/init(httpClient:only:tools:maxToolCalls:transport:)``; `only:` restricts the kinds.
 
 HTTP failures are classified by `AIProviderError.classify`: 401/403 → unauthorized, 402/`insufficient_quota` →
 quota exceeded (never retried), 429 → rate limited, unknown/retired model → model not found, refused/DNS/TLS →
