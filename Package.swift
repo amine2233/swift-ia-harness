@@ -49,7 +49,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/huggingface/AnyLanguageModel.git",
-            from: "0.13.0",
+            from: "1.5.1",
             traits: Set(
                 [Package.Dependency.Trait(name: "AsyncHTTPClient", condition: .when(traits: ["AsyncHTTPClient"]))]
                     + inProcessModelTraits.map { Package.Dependency.Trait(name: $0.name, condition: .when(traits: [$0.name])) }
