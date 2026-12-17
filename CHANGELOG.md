@@ -1,3 +1,12 @@
+# [1.0.1](https://github.com/amine2233/swift-ia-harness/compare/1.0.0...1.0.1) (2026-12-17)
+
+
+## Bug Fixes
+
+
+* require AnyLanguageModel 1.5.1 (#2) ([09c8d52](https://github.com/amine2233/swift-ia-harness/commit/09c8d522bd2590fe0e8b2b56b4243f0704f1166f))
+
+
 # 1.0.0 (2026-12-16)
 
 
