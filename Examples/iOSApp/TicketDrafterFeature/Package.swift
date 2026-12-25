@@ -28,7 +28,7 @@ let rootHarnessDependency: Package.Dependency = harnessTraits.isEmpty
 /// through the Vapor backend (SSE) or directly on device (Apple Foundation Models).
 let package = Package(
     name: "TicketDrafterFeature",
-    platforms: [.iOS(.v17), .macOS(.v15)],
+    platforms: [.iOS(.v18), .macOS(.v15)],
     products: [.library(name: "TicketDrafterFeature", targets: ["TicketDrafterFeature"])],
     dependencies: [
         rootHarnessDependency,
