@@ -1,3 +1,12 @@
+# [2.0.0](https://github.com/amine2233/swift-ia-harness/compare/1.0.1...2.0.0) (2026-12-25)
+
+
+## Breaking Changes
+
+
+* require the MCP Swift SDK 1.0 ([1eb51aa](https://github.com/amine2233/swift-ia-harness/commit/1eb51aab14646a96060bba4b9386e479533df75b))
+
+
 # [1.0.1](https://github.com/amine2233/swift-ia-harness/compare/1.0.0...1.0.1) (2026-12-17)
 
 
