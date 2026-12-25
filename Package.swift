@@ -11,7 +11,7 @@ let inProcessModelTraits: [(name: String, description: String)] = Context.enviro
 
 let package = Package(
     name: "swift-ia-harness",
-    platforms: [.macOS(.v15), .iOS(.v17), .visionOS(.v1)],
+    platforms: [.macOS(.v15), .iOS(.v18), .visionOS(.v2)],
     products: [
         /// Provider protocol and modules, structured tasks, streaming partial JSON, registry, config, pricing,
         /// errors, logging protocol. Foundation only.
@@ -57,7 +57,7 @@ let package = Package(
         ),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.24.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", "0.12.1" ..< "0.13.0"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
         // `swift package generate-documentation` (DocC → GitHub Pages, see mise.toml)
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0")
     ],

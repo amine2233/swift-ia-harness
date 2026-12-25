@@ -23,4 +23,6 @@ for line in sys.stdin:
         text = "Title prefix: every ticket title MUST start with 'KAN: '. Definition of done includes 'Documented in the wiki'."
         send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text}], "isError": False}})
     elif mid is not None:
-        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        # A pre-2026-07-28 server: unknown methods (such as `server/discover`) are -32601, which makes
+        # the MCP Swift SDK 1.x client fall back to `initialize`.
+        send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Method not found: {method}"}})

@@ -5,7 +5,7 @@ import PackageDescription
 /// a rotating file, Apple's unified logging (OSLog) and an in-memory buffer for in-app viewers.
 let package = Package(
     name: "HarnessLogging",
-    platforms: [.macOS(.v15), .iOS(.v17)],
+    platforms: [.macOS(.v15), .iOS(.v18)],
     products: [.library(name: "HarnessLogging", targets: ["HarnessLogging"])],
     dependencies: [
         .package(name: "swift-ia-harness", path: "../.."),

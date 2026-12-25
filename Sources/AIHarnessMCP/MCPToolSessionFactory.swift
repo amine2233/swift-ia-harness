@@ -165,11 +165,13 @@ final class MCPConnection: @unchecked Sendable {
                 throw AIProviderError.notConfigured("MCP server '\(name)' has no valid url")
             }
             let headers = spec.headers
-            let transport = HTTPClientTransport(endpoint: url, streaming: spec.transport == .sse, requestModifier: { request in
-                var request = request
-                for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
-                return request
-            })
+            // MCP SDK 1.0: the standalone GET stream replaces the old `streaming` flag; headers are set in place.
+            let transport = HTTPClientTransport(
+                endpoint: url, opensStandaloneStream: spec.transport == .sse,
+                requestModifier: { request in
+                    for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+                }
+            )
             do {
                 _ = try await client.connect(transport: transport)
             } catch {
